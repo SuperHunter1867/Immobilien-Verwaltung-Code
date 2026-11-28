@@ -1,7 +1,20 @@
 @echo off
+chcp 65001 >nul
 title Immobilien-Manager
 cd /d "%~dp0"
-set LOG=start-log.txt
+
+rem ===== Einmalige Einrichtung: Sicherheitsblockierung loesen + Desktop-Verknuepfung =====
+if not exist "%USERPROFILE%\Desktop\Immobilien-Manager.lnk" (
+  echo Erste Einrichtung: Verknuepfung wird angelegt, Sicherheitshinweise werden entfernt ...
+  powershell -NoProfile -Command "Get-ChildItem -Path '%~dp0' -Recurse | Unblock-File" >nul 2>&1
+  powershell -NoProfile -Command ^
+    "$s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop') + '\Immobilien-Manager.lnk');" ^
+    "$s.TargetPath = '%~dp0Immobilien-Manager.bat';" ^
+    "$s.WorkingDirectory = '%~dp0';" ^
+    "$s.IconLocation = '%~dp0app\icon.ico';" ^
+    "$s.Description = 'Immobilien-Manager';" ^
+    "$s.Save()" >nul 2>&1
+)
 
 where python >nul 2>nul
 if errorlevel 1 (
@@ -25,6 +38,7 @@ if not exist ".venv\Scripts\python.exe" (
   )
 )
 
+set LOG=start-log.txt
 echo(%date% %time% === Start ===>>"%LOG%"
 
 ".venv\Scripts\python" -c "import uvicorn, fastapi, pydantic, pypdf, httpx, PIL, pypdfium2, rapidocr" >nul 2>nul
@@ -52,7 +66,7 @@ if errorlevel 1 (
     echo ============================================================
     echo  Es fehlen weiterhin Pakete. Das konnte nicht behoben werden.
     echo  Alle Details stehen in der Datei start-log.txt
-    echo  ^(im Programmordner, neben start.bat^)
+    echo  ^(im Programmordner, neben dieser Datei^)
     echo  Bitte dieses Fenster fotografieren und an den Chat senden.
     echo ============================================================
     echo.
@@ -68,7 +82,7 @@ if errorlevel 1 (
   echo ============================================================
   echo  Es gab einen Fehler beim Start der App.
   echo  Alle Details stehen in der Datei start-log.txt
-  echo  ^(im Programmordner, neben start.bat^)
+  echo  ^(im Programmordner, neben dieser Datei^)
   echo  Bitte dieses Fenster fotografieren und an den Chat senden.
   echo ============================================================
   echo.

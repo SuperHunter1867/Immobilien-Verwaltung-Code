@@ -9,6 +9,7 @@ Ordner-Logik der Belegkategorien:
   06 Rechnungen    07 Versicherungen    08 Investmentdepot
 """
 import email
+import shutil
 import json
 import re
 from datetime import datetime
@@ -30,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -474,14 +475,9 @@ def _process_target(target: Path, n_files: int) -> dict:
 
     conn = get_connection()
     try:
-        dest_dir = DATA_DIR / FOLDER_LABELS.get(proposal["folder"], proposal["folder"])
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        final_name = sanitize_filename(suggest_filename(proposal, target)) + target.suffix
-        final_path = unique_path(dest_dir / final_name)
-        final_name = final_path.name
-        if target.exists() and final_path != target:
-            target.rename(final_path)
-            target = final_path
+        # Datei bleibt im Posteingang, bis Dominik die Freigabe erteilt.
+        # Vorschlag-Dateiname wird nur angezeigt, noch nicht angewendet.
+        proposal["suggested_filename"] = suggest_filename(proposal, target)
 
         cur = conn.execute(
             "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status, "
@@ -490,7 +486,7 @@ def _process_target(target: Path, n_files: int) -> dict:
                 proposal["folder"],
                 proposal["doc_type"],
                 proposal["title"],
-                str(final_path),
+                str(target),
                 text,
                 "draft",
                 proposal["amount"],
@@ -504,14 +500,8 @@ def _process_target(target: Path, n_files: int) -> dict:
         proposal["folder_label"] = FOLDER_CODES[proposal["folder"]]
         proposal["preview"] = text[:500]
 
-        # Datei in den physischen Zielordner einsortieren (Windows-Explorer-Struktur)
-        if target.exists():
-            dest = folder_dir(proposal["folder"]) / final_path.name
-            if dest != final_path:
-                shutil.move(str(final_path), str(dest))
-        proposal["file_path"] = str(final_path)
+        proposal["file_path"] = str(target)
         proposal["combined"] = n_files > 1
-        proposal["suggested_filename"] = suggest_filename(proposal, target)
 
         for apath in attachments:
             conn.execute(
@@ -655,29 +645,33 @@ def approve_document(doc_id: int, body: DocumentApprove):
                 (json.dumps(original, ensure_ascii=False), json.dumps(corrected, ensure_ascii=False)),
             )
 
-        new_path = None
-        if body.filename:
-            old_path = Path(doc["file_path"]) if doc["file_path"] else None
-            if old_path and old_path.exists():
-                candidate = old_path.parent / (sanitize_filename(body.filename) + old_path.suffix)
-                if candidate != old_path:
-                    n = 2
-                    while candidate.exists():
-                        candidate = old_path.parent / f"{sanitize_filename(body.filename)}-{n}{old_path.suffix}"
-                        n += 1
-                    old_path.rename(candidate)
-                    new_path = candidate
+        # Erst bei Freigabe: Datei umbenennen (Schema) und in den physischen Ordner einsortieren
+        moved_path = None
+        src_file = Path(doc["file_path"]) if doc["file_path"] else None
+        if src_file and src_file.exists():
+            folder = folder_dir(body.folder)
+            target_name = sanitize_filename(body.filename) if body.filename \
+                else sanitize_filename(suggest_filename({
+                    "folder": body.folder, "doc_type": body.doc_type or doc["doc_type"],
+                    "title": body.title, "doc_date": body.doc_date}))
+            desired = unique_path(folder / (target_name + src_file.suffix))
+            if desired != src_file:
+                if src_file.parent == folder:
+                    src_file.rename(desired)
+                else:
+                    shutil.move(str(src_file), str(desired))
+            moved_path = desired
 
         cur = conn.execute(
             "UPDATE documents SET folder=?, doc_type=?, title=?, creditor=?, amount=?, "
             "doc_date=?, steuerlich=?, nk_relevant=?, property_id=?, ai_status='approved'"
-            + (", file_path=?" if new_path else "")
+            + (", file_path=?" if moved_path else "")
             + " WHERE id=?",
             (
                 body.folder, body.doc_type or doc["doc_type"], body.title, body.creditor,
                 body.amount, body.doc_date,
                 1 if body.steuerlich else 0, 1 if body.nk_relevant else 0, body.property_id,
-                *([str(new_path)] if new_path else []),
+                *([str(moved_path)] if moved_path else []),
                 doc_id,
             ),
         )
@@ -717,13 +711,12 @@ def approve_document(doc_id: int, body: DocumentApprove):
                     f"({FOLDER_CODES.get(body.folder, body.folder)})")
 
         # Steuerrelevante Belege zusaetzlich in den Steuer-Belege-Ordner kopieren
-        current_file = new_path if new_path else (Path(doc["file_path"]) if doc["file_path"] else None)
-        if body.steuerlich and current_file and current_file.exists():
+        if body.steuerlich and moved_path and moved_path.exists():
             year = (body.doc_date or datetime.now().strftime("%Y-%m-%d"))[:4]
             tax_dir = DATA_DIR / "Steuern" / f"Belege-{year}"
             tax_dir.mkdir(parents=True, exist_ok=True)
-            tax_dest = unique_path(tax_dir / current_file.name)
-            shutil.copy2(current_file, tax_dest)
+            tax_dest = unique_path(tax_dir / moved_path.name)
+            shutil.copy2(moved_path, tax_dest)
             audit(conn, f"Steuerrelevanter Beleg kopiert: {tax_dest.name} -> Steuern/Belege-{year}")
 
         conn.commit()
@@ -740,11 +733,15 @@ def reject_document(doc_id: int):
         if doc is None:
             raise HTTPException(404, "Dokument nicht gefunden")
         cur = conn.execute(
-            "UPDATE documents SET ai_status='rejected' WHERE id=?", (doc_id,)
+            "UPDATE documents SET ai_status='rejected', file_path=NULL WHERE id=?", (doc_id,)
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Dokument nicht gefunden")
-        audit(conn, f"Dokument {doc_id} verworfen: {doc['title']}")
+        if doc["file_path"] and doc["parent_id"] is None:
+            fp = Path(doc["file_path"])
+            if fp.exists() and INBOX_DIR in fp.parents:
+                fp.unlink()
+        audit(conn, f"Dokument {doc_id} verworfen (Datei aus Posteingang entfernt): {doc['title']}")
         conn.commit()
         return {"status": "rejected"}
     finally:
@@ -803,6 +800,48 @@ def book_document_as_cost(doc_id: int, body: dict):
                     f"{doc['creditor'] or ''} {doc['amount'] or 0} EUR")
         conn.commit()
         return {"id": cur.lastrowid, "buchungs_id": buchungs_id}
+    finally:
+        conn.close()
+
+@app.delete("/api/documents/{doc_id}")
+def delete_document(doc_id: int):
+    conn = get_connection()
+    try:
+        doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if doc is None:
+            raise HTTPException(404, "Dokument nicht gefunden")
+        if doc["ai_status"] != "rejected":
+            raise HTTPException(400, "Nur verworfene Dokumente koennen geloescht werden")
+        conn.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+        conn.execute("DELETE FROM documents WHERE parent_id=?", (doc_id,))
+        audit(conn, f"Verworfenes Dokument {doc_id} endgueltig geloescht: {doc['title']}")
+        conn.commit()
+        return {"status": "deleted"}
+    finally:
+        conn.close()
+
+
+
+@app.get("/api/steuer")
+def steuer_belege(year: str | None = None):
+    conn = get_connection()
+    try:
+        if year:
+            rows = conn.execute(
+                "SELECT id, folder, doc_type, title, file_path, doc_date, amount, creditor "
+                "FROM documents WHERE steuerlich=1 AND ai_status='approved' "
+                "AND substr(doc_date,1,4)=? ORDER BY doc_date", (year,)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, folder, doc_type, title, file_path, doc_date, amount, creditor "
+                "FROM documents WHERE steuerlich=1 AND ai_status='approved' "
+                "ORDER BY doc_date"
+            ).fetchall()
+        out = to_dicts(rows)
+        for r in out:
+            r["tax_path"] = str(DATA_DIR / "Steuern" / f"Belege-{(r['doc_date'] or '')[:4]}" / (Path(r["file_path"]).name if r["file_path"] else ""))
+        return out
     finally:
         conn.close()
 
@@ -888,6 +927,12 @@ def reminders():
         for t in conn.execute("SELECT * FROM tasks WHERE done=0 AND due_date IS NOT NULL AND due_date<>''"):
             if t["due_date"] < today:
                 out.append({"title": "Aufgabe: " + t["title"], "due": t["due_date"], "overdue": True, "kind": "task"})
+        drafts = conn.execute("SELECT COUNT(*) c FROM documents WHERE ai_status='draft'").fetchone()["c"]
+        if drafts:
+            out.append({
+                "title": f"Zurueckgestellte Belege: {drafts} bitte zuordnen (unter Dokumente)",
+                "due": "", "overdue": False, "kind": "drafts",
+            })
         return out
     finally:
         conn.close()
@@ -1263,9 +1308,13 @@ def snapshot_document(doc_id: int):
 # ---------------------------------------------------------------- Einstellungen
 @app.get("/api/settings")
 def get_settings():
+    missing = [label for code, label in CATEGORIES
+               if not (DATA_DIR / FOLDER_LABELS.get(code, code)).is_dir()]
     return {
         "data_root": str(DATA_DIR),
         "data_root_setting": get_setting("data_root", str(DATA_DIR)),
+        "structure_ok": len(missing) == 0,
+        "structure_missing": missing,
     }
 
 
@@ -1989,8 +2038,8 @@ def list_documents():
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT id, folder, doc_type, title, ai_status, amount, doc_date, creditor "
-            "FROM documents ORDER BY id DESC"
+            "SELECT id, folder, doc_type, title, ai_status, amount, doc_date, creditor, "
+            "created_at, steuerlich, nk_relevant FROM documents ORDER BY id DESC"
         ).fetchall()
         return to_dicts(rows)
     finally:

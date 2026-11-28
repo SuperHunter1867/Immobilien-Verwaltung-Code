@@ -10,7 +10,6 @@
 <aside class="sidebar">
   <div class="logo">🏢<span>Immobilien-<br>Manager</span></div>
   <nav>
-    <button data-page="start" class="active">🌟 Willkommen</button>
     <div class="nav-group">Posteingang</div>
     <button data-page="ai">📥 Posteingang</button>
     <div class="nav-group">Übersicht</div>
@@ -24,14 +23,15 @@
     <div class="nav-group">Finanzen</div>
     <button data-page="costs">🧾 Rechnungen</button>
     <button data-page="nk">🧾 Nebenkosten</button>
-    <button data-page="depot">🏦 Depot</button>
     <button data-page="insurances">🛡 Versicherungen</button>
+    <div class="nav-group">Privat</div>
+    <button data-page="depot">🏦 Depot</button>
+    <button data-page="steuer">🧮 Steuererklärung</button>
     <div class="nav-group">Archiv</div>
     <button data-page="documents">🗂 Dokumente</button>
-    <button data-page="audit">📜 Protokoll</button>
     <button data-page="settings">⚙ Einstellungen</button>
   </nav>
-  <div class="sidebar-footer">🔒 100 % lokal · Ablage im Windows-Explorer</div>
+  <div class="sidebar-footer">🔒 100 % lokal</div>
 </aside>
 
 <main>
@@ -40,10 +40,18 @@
     <span id="clock-time" class="clock-time"></span>
   </div>
 
-  <section id="page-start" class="page active">
-    <div class="page-head"><h1 id="start-greeting">Willkommen</h1></div>
-    <p class="hint" id="start-date-line"></p>
-    <div class="tiles" id="start-tiles"></div>
+  <section id="page-start" class="page active start-page">
+    <div class="start-hero">
+      <svg class="start-logo" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+        <rect x="4" y="4" width="248" height="248" rx="50" fill="none" stroke="#3fbdb6" stroke-width="6" opacity="0.5"/>
+        <polygon points="128,42 37,120 219,120" fill="#3fbdb6"/>
+        <rect x="66" y="120" width="124" height="94" fill="#dbe6f3"/>
+        <rect x="112" y="158" width="32" height="56" fill="#242830"/>
+      </svg>
+      <h1 id="start-greeting">Willkommen</h1>
+      <p class="start-question">Was möchtest du tun?</p>
+      <div class="tiles center" id="start-tiles"></div>
+    </div>
   </section>
 
   <section id="page-dashboard" class="page">
@@ -452,8 +460,23 @@
     </div>
   </div>
 
+  <section id="page-steuer" class="page">
+    <div class="page-head"><h1>Steuererklärung</h1>
+      <select id="steuer-year" class="inline-select"></select>
+    </div>
+    <p class="hint">Alle Belege mit Haken „Relevant für die Steuererklärung". Kopien liegen im Datenordner unter Steuern\Belege-JJJJ – fertig zum Übergeben an den Steuerberater.</p>
+    <div class="table-wrap">
+      <table id="tbl-steuer">
+        <thead><tr><th>Datum</th><th>Titel</th><th>Kreditor</th><th>Betrag</th><th>Ordner</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="sum-line" id="steuer-sum"></div>
+  </section>
+
   <section id="page-settings" class="page">
     <div class="page-head"><h1>Einstellungen</h1></div>
+    <div id="settings-structure" class="structure-banner hidden"></div>
     <div class="card-panel">
       <h3>Ablage-Ordner (Windows-Explorer)</h3>
       <p class="hint">Die Software zieht ihre Daten direkt aus dieser Ordnerstruktur – genau so, wie sie im Explorer liegt. Eigene Änderungen dort (neue Dateien, Umbenennen) erkennt die App automatisch.</p>
@@ -468,7 +491,7 @@
     <div class="page-head"><h1>Dokumente</h1></div>
     <div class="table-wrap">
       <table id="tbl-documents">
-        <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>Kreditor</th><th>Betrag</th><th>Datum</th><th>Status</th><th>Aktionen</th></tr></thead>
+        <thead><tr><th>Datum</th><th>Uhrzeit</th><th>Titel</th><th>Kreditor</th><th>Betrag</th><th>Ordner</th><th>Status</th><th>Aktionen</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

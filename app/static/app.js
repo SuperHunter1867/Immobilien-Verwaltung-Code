@@ -89,6 +89,7 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (name === "nk") { await calcNk(); await loadNkStatus(); }
       else if (name === "documents") await loadDocuments();
       else if (name === "settings") await loadSettings();
+      else if (name === "steuer") await loadSteuer();
     } catch (e) { console.error(e); }
   }
 
@@ -106,14 +107,13 @@ document.addEventListener("DOMContentLoaded", () => {
     START_BIG.forEach(([page, title, desc]) => {
       const b = document.createElement("button");
       b.className = "tile big"; b.dataset.goto = page;
-      b.innerHTML = "<span class='tile-title'></span><span class='tile-desc'></span>";
+      b.innerHTML = "<span class='tile-title'></span>";
       b.querySelector(".tile-title").textContent = title;
-      b.querySelector(".tile-desc").textContent = desc;
       t.appendChild(b);
     });
     const more = document.createElement("div");
     more.className = "start-more";
-    more.innerHTML = "<label>Alle anderen Kapitel</label>";
+    more.innerHTML = "<label>Weitere Bereiche</label>";
     const sel = document.createElement("select");
     sel.innerHTML = '<option value="">\u2013 bitte w\u00e4hlen \u2013</option>' +
       [["objects", "Immobilienbestand"], ["tenants", "Mieter"], ["costs", "Rechnungen"],
@@ -569,6 +569,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function refreshAiStatus() {
+    el.classList.add("status-corner");
     const el = $("ai-status");
     el.textContent = "Prüfe Ollama-Status ...";
     try {
@@ -587,7 +588,6 @@ document.addEventListener("DOMContentLoaded", () => {
     $("ai-preview-box").innerHTML = "<span class='muted'>Keine Datei ausgew\u00e4hlt</span>";
   }
 
-  $("ai-dropzone").addEventListener("click", () => $("ai-file").click());
   $("ai-dropzone").addEventListener("dragover", e => { e.preventDefault(); $("ai-dropzone").classList.add("drag"); });
   $("ai-dropzone").addEventListener("dragleave", () => $("ai-dropzone").classList.remove("drag"));
   $("ai-dropzone").addEventListener("drop", e => {
@@ -1119,37 +1119,82 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // ---------------------------------------------------------------- Dokumente
+  const STATUS_DE = { draft: "Zur\u00fcckgestellt", approved: "Eingepflegt", rejected: "Verworfen" };
+  const STATUS_CLS = { draft: "blue", approved: "green", rejected: "red" };
+
   async function loadDocuments() {
     const rows = await api("/api/documents");
     fill("tbl-documents", rows, [
-      r => r.folder, r => r.doc_type || "–", r => r.title,
-      r => r.creditor || "–", r => r.amount == null ? "–" : eur(r.amount),
-      r => r.doc_date || "–", r => statusBadge(r.ai_status)
+      r => (r.created_at || "").slice(0, 10) || r.doc_date || "–",
+      r => (r.created_at || "").slice(11, 16) || "–",
+      r => r.title,
+      r => r.creditor || "–",
+      r => r.amount == null ? "–" : eur(r.amount),
+      r => r.folder,
+      r => ({ text: STATUS_DE[r.ai_status] || r.ai_status, cls: STATUS_CLS[r.ai_status] || "gray" })
     ]);
     const tbody = document.querySelector("#tbl-documents tbody");
     rows.forEach((r, i) => {
       const tr = tbody.children[i];
       if (!tr) return;
       const td = document.createElement("td");
-      const open = document.createElement("button");
-      open.className = "btn secondary"; open.style.padding = "4px 10px"; open.textContent = "📂 Öffnen";
-      open.addEventListener("click", async () => {
-        try { await api("/api/documents/" + r.id + "/open", { method: "POST" }); }
-        catch (e) { alert("Fehler: " + e.message); }
-      });
-      const snap = document.createElement("button");
-      snap.className = "btn secondary"; snap.style.padding = "4px 10px"; snap.style.marginLeft = "6px";
-      snap.textContent = "💾 Version sichern";
-      snap.addEventListener("click", async () => {
-        try {
-          const res = await api("/api/documents/" + r.id + "/snapshot", { method: "POST" });
-          alert("Version gesichert als: " + res.file);
-          await loadDocuments();
-        } catch (e) { alert("Fehler: " + e.message); }
-      });
-      td.append(open, snap);
+      if (r.ai_status === "draft") {
+        const b = document.createElement("button");
+        b.className = "btn secondary"; b.style.padding = "4px 10px";
+        b.textContent = "\u2699 Zuordnen";
+        b.addEventListener("click", () => quickAssign(r));
+        td.appendChild(b);
+      } else if (r.ai_status === "rejected") {
+        const b = document.createElement("button");
+        b.className = "btn danger"; b.style.padding = "4px 10px";
+        b.textContent = "\u{1F5D1} L\u00f6schen";
+        b.addEventListener("click", async () => {
+          if (!confirm("Verworfenen Eintrag endg\u00fcltig l\u00f6schen?")) return;
+          try { await api("/api/documents/" + r.id, { method: "DELETE" }); await loadDocuments(); }
+          catch (e) { alert("Fehler: " + e.message); }
+        });
+        td.appendChild(b);
+      } else {
+        const b = document.createElement("button");
+        b.className = "btn secondary"; b.style.padding = "4px 10px";
+        b.textContent = "\u{1F4C2} \u00d6ffnen";
+        b.addEventListener("click", async () => {
+          try { await api("/api/documents/" + r.id + "/open", { method: "POST" }); }
+          catch (e) { alert("Fehler: " + e.message); }
+        });
+        td.appendChild(b);
+        if (r.parent_id == null) {
+          const s = document.createElement("button");
+          s.className = "btn secondary"; s.style.padding = "4px 10px"; s.style.marginLeft = "6px";
+          s.textContent = "\u{1F4BE} Version";
+          s.addEventListener("click", async () => {
+            try {
+              const res = await api("/api/documents/" + r.id + "/snapshot", { method: "POST" });
+              alert("Version gesichert als: " + res.file);
+            } catch (e) { alert("Fehler: " + e.message); }
+          });
+          td.appendChild(s);
+        }
+      }
       tr.appendChild(td);
     });
+  }
+
+  let quickAssignDoc = null;
+  async function quickAssign(r) {
+    quickAssignDoc = r;
+    await fillAiPropertySelect();
+    showPage("ai");
+    currentDocId = r.id;
+    folderSelect.value = r.folder;
+    $("f-title").value = r.title || "";
+    $("f-creditor").value = r.creditor || "";
+    $("f-doc_date").value = r.doc_date || "";
+    $("f-filename").value = "";
+    $("f-steuerlich").checked = !!r.steuerlich;
+    $("f-nk_relevant").checked = !!r.nk_relevant;
+    $("ai-form").classList.remove("hidden");
+    setMsg("Zur\u00fcckgestellten Beleg zuordnen \u2013 pr\u00fcfe Ordner, Titel, Datum und Dateinamen, dann Einpflegen.");
   }
 
   async function loadInsurances() {
@@ -1173,9 +1218,47 @@ document.addEventListener("DOMContentLoaded", () => {
     fill("tbl-audit", rows, [r => r.ts, r => r.what]);
   }
 
+  async function loadSteuer() {
+    const sel = $("steuer-year");
+    if (!sel.options.length) {
+      for (let y = new Date().getFullYear(); y >= 2022; y--) {
+        const o = document.createElement("option"); o.value = y; o.textContent = y;
+        sel.appendChild(o);
+      }
+      sel.addEventListener("change", loadSteuer);
+    }
+    const rows = await api("/api/steuer?year=" + sel.value);
+    fill("tbl-steuer", rows, [
+      r => r.doc_date || "–", r => r.title, r => r.creditor || "–",
+      r => r.amount == null ? "–" : eur(r.amount), r => r.folder,
+      r => {
+        const b = document.createElement("button");
+        b.className = "btn secondary"; b.style.padding = "4px 10px";
+        b.textContent = "\u{1F4C2} \u00d6ffnen";
+        b.addEventListener("click", async () => {
+          try { await api("/api/documents/" + r.id + "/open", { method: "POST" }); }
+          catch (e) { alert("Fehler: " + e.message); }
+        });
+        return b;
+      }
+    ]);
+    const sum = rows.reduce((a, r) => a + (r.amount || 0), 0);
+    $("steuer-sum").textContent = "Summe steuerrelevante Belege " + sel.value + ": " + eur(sum);
+  }
+
   async function loadSettings() {
     const s = await api("/api/settings");
     $("s-data_root").value = s.data_root;
+    const b = $("settings-structure");
+    b.classList.remove("hidden");
+    if (s.structure_ok) {
+      b.classList.remove("error");
+      b.innerHTML = "\u2705 Die physische Ablage ist vollst\u00e4ndig \u2013 die Software arbeitet mit dieser Ordnerstruktur.";
+    } else {
+      b.classList.add("error");
+      b.innerHTML = "\u26A0 Achtung, fehlerhaft: Es fehlen Ordner in der Ablage: " +
+        s.structure_missing.join(", ") + ". Bitte im Datenordner anlegen oder Ablage-Ordner pr\u00fcfen.";
+    }
   }
   $("btn-save-settings").addEventListener("click", async () => {
     try {
