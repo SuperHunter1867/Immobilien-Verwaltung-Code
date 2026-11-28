@@ -1,0 +1,98 @@
+body {
+  margin: 0;
+  font-family: "Segoe UI", Arial, sans-serif;
+  background: #f4f6f8;
+  color: #1f2933;
+}
+
+header {
+  background: #1e3a5f;
+  color: #fff;
+  padding: 12px 24px;
+}
+
+header h1 {
+  margin: 0 0 10px 0;
+  font-size: 20px;
+}
+
+nav button {
+  margin-right: 8px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 6px;
+  background: #2f5f8f;
+  color: #fff;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+nav button.active {
+  background: #f4f6f8;
+  color: #1e3a5f;
+  font-weight: 600;
+}
+
+main {
+  padding: 24px;
+}
+
+.cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.card {
+  background: #fff;
+  border-radius: 10px;
+  padding: 18px 22px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  min-width: 180px;
+}
+
+.card h3 {
+  margin: 0 0 6px 0;
+  font-size: 14px;
+  color: #5a6b7b;
+  font-weight: 500;
+}
+
+.card p {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: #1e3a5f;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  margin-top: 12px;
+}
+
+th, td {
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e3e8ee;
+  font-size: 14px;
+}
+
+th {
+  background: #eef2f6;
+  color: #1f2933;
+  font-weight: 600;
+}
+
+.tab {
+  display: none;
+}
+
+.tab.active {
+  display: block;
+}

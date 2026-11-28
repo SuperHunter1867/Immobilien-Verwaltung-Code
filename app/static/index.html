@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Immobilien-Manager</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Immobilien-Manager</h1>
+  <nav>
+    <button data-tab="dashboard" class="active">Dashboard</button>
+    <button data-tab="properties">Objekte</button>
+    <button data-tab="units">Einheiten</button>
+    <button data-tab="tenants">Mieter</button>
+    <button data-tab="leases">Verträge</button>
+    <button data-tab="documents">Dokumente</button>
+  </nav>
+</header>
+
+<main>
+  <section id="tab-dashboard" class="tab active">
+    <h2>Dashboard</h2>
+    <div id="dash-cards" class="cards"></div>
+  </section>
+
+  <section id="tab-properties" class="tab">
+    <h2>Objekte</h2>
+    <table id="tbl-properties">
+      <thead><tr><th>Code</th><th>Name</th><th>Adresse</th><th>Stadt</th><th>Kaufdatum</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="tab-units" class="tab">
+    <h2>Einheiten</h2>
+    <table id="tbl-units">
+      <thead><tr><th>Code</th><th>Bezeichnung</th><th>Objekt-ID</th><th>Fläche m²</th><th>Status</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="tab-tenants" class="tab">
+    <h2>Mieter</h2>
+    <table id="tbl-tenants">
+      <thead><tr><th>Name</th><th>E-Mail</th><th>Telefon</th><th>IBAN</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="tab-leases" class="tab">
+    <h2>Verträge</h2>
+    <table id="tbl-leases">
+      <thead><tr><th>Code</th><th>Einheit</th><th>Mieter</th><th>Beginn</th><th>Ende</th><th>Kaltmiete €</th><th>NK €</th><th>Status</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="tab-documents" class="tab">
+    <h2>Dokumente (Ordner 00–08)</h2>
+    <table id="tbl-documents">
+      <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>KI-Status</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
