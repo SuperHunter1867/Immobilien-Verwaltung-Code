@@ -58,9 +58,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ---------------------------------------------------------------- Navigation
   navButtons.forEach(btn => btn.addEventListener("click", () => showPage(btn.dataset.page)));
-  document.querySelectorAll("[data-goto]").forEach(btn =>
-    btn.addEventListener("click", () => showPage(btn.dataset.goto))
-  );
+  document.addEventListener("click", e => {
+    const g = e.target.closest("[data-goto]");
+    if (g) showPage(g.dataset.goto);
+  });
 
   function showPage(name) {
     navButtons.forEach(b => b.classList.toggle("active", b.dataset.page === name));
@@ -81,13 +82,58 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (name === "tenants") await loadTenants();
       else if (name === "leases") await loadLeases();
       else if (name === "tasks") await loadTasks();
-      else if (name === "ai") await refreshAiStatus();
+      else if (name === "ai") { await refreshAiStatus(); await loadInboxWarning(); await fillAiPropertySelect(); }
+      else if (name === "start") {}
       else if (name === "costs") await loadCosts();
-      else if (name === "nk") await calcNk();
+      else if (name === "nk") { await calcNk(); await loadNkStatus(); }
       else if (name === "documents") await loadDocuments();
       else if (name === "settings") await loadSettings();
     } catch (e) { console.error(e); }
   }
+
+  // ---------------------------------------------------------------- Startseite & Uhr
+  const START_TILES = [
+    ["ai", "\U0001F4E5", "Posteingang", "Unterlagen einwerfen \u2013 KI liest aus, du best\u00e4tigst"],
+    ["dashboard", "\U0001F4CA", "Dashboard", "Zahlen, Cashflow, Aufgaben"],
+    ["objects", "\U0001F3E0", "Objekte & Einheiten", "Immobilien, Einheiten, Fl\u00e4chen"],
+    ["tenants", "\U0001F464", "Mieter", "Mietakte, Zahlungshistorie"],
+    ["leases", "\U0001F4DD", "Vertr\u00e4ge", "Mietvertr\u00e4ge & Zahlungen"],
+    ["costs", "\U0001F4B6", "Kosten", "Rechnungen, Belege, USt"],
+    ["nk", "\U0001F9FE", "Nebenkosten", "Abrechnung vorbereiten, Zustellung"],
+    ["controlling", "\U0001F4C8", "Controlling", "Rendite, Auslastung, \u20ac/m\u00b2"],
+    ["insurances", "\U0001F6E1", "Versicherungen", "Policen im \u00dcberblick"],
+    ["depot", "\U0001F3E6", "Depot", "Kapitalanlagen"],
+    ["contacts", "\U0001F4C7", "Kontakte", "Handwerker, Beh\u00f6rden, Notar"],
+    ["documents", "\U0001F5C2", "Dokumente", "Alle abgelegten Dateien"],
+    ["audit", "\U0001F4DC", "Protokoll", "\u00c4nderungsprotokoll"],
+    ["settings", "\u2699", "Einstellungen", "Ablage-Ordner"],
+  ];
+  function renderStart() {
+    const h = new Date().getHours();
+    $("start-greeting").textContent = h < 11 ? "Guten Morgen, Dominik" : h < 18 ? "Guten Tag, Dominik" : "Guten Abend, Dominik";
+    $("start-date-line").textContent = "Heute ist " +
+      new Date().toLocaleDateString("de-DE", { weekday: "long", year: "numeric", month: "long", day: "numeric" }) +
+      " \u00b7 Alle Daten bleiben auf diesem Rechner.";
+    const t = $("start-tiles"); t.innerHTML = "";
+    START_TILES.forEach(([page, icon, title, desc]) => {
+      const b = document.createElement("button");
+      b.className = "tile"; b.dataset.goto = page;
+      b.innerHTML = "<span class='tile-icon'></span><span class='tile-title'></span><span class='tile-desc'></span>";
+      b.querySelector(".tile-icon").textContent = icon;
+      b.querySelector(".tile-title").textContent = title;
+      b.querySelector(".tile-desc").textContent = desc;
+      t.appendChild(b);
+    });
+  }
+  renderStart();
+
+  function tickClock() {
+    const now = new Date();
+    $("clock-date").textContent = now.toLocaleDateString("de-DE", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+    $("clock-time").textContent = now.toLocaleTimeString("de-DE") + " Uhr";
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
 
   // ---------------------------------------------------------------- Dashboard
   async function loadDashboard() {
@@ -128,6 +174,20 @@ document.addEventListener("DOMContentLoaded", () => {
       ul.appendChild(li);
     });
     if (!(d.tasks || []).length) ul.innerHTML = "<li><span class='muted'>Keine offenen Aufgaben</span></li>";
+
+    const rul = $("dash-reminders"); rul.innerHTML = "";
+    try {
+      const rem = await api("/api/reminders");
+      rem.forEach(r => {
+        const li = document.createElement("li");
+        if (r.overdue) li.classList.add("overdue");
+        li.innerHTML = "<span class='title'></span><span class='due'></span>";
+        li.querySelector(".title").textContent = r.title;
+        li.querySelector(".due").textContent = "bis " + r.due;
+        rul.appendChild(li);
+      });
+      if (!rem.length) rul.innerHTML = "<li><span class='muted'>Keine offenen Fristen \u2013 alles im Lot.</span></li>";
+    } catch (e) { rul.innerHTML = "<li><span class='muted'>Erinnerungen nicht ladbar: " + e.message + "</span></li>"; }
   }
 
   function renderCashflowChart(chart) {
@@ -196,6 +256,14 @@ document.addEventListener("DOMContentLoaded", () => {
       r => r.code, r => r.name, r => r.address || "–", r => r.city || "–",
       r => r.purchase_date || "–", r => r.purchase_price == null ? "–" : eur(r.purchase_price)
     ]);
+    const tbodyP = document.querySelector("#tbl-properties tbody");
+    [...tbodyP.children].forEach((tr, i) => {
+      const r = cachedProperties[i];
+      if (!r) return;
+      tr.style.cursor = "pointer";
+      tr.title = "Klicken: Flächen dieser Immobilie anzeigen/verbergen";
+      tr.addEventListener("click", () => toggleFlaechen(r, tr));
+    });
     const propById = Object.fromEntries(cachedProperties.map(p => [p.id, p]));
     fill("tbl-units", cachedUnits, [
       r => r.code, r => r.label,
@@ -524,42 +592,130 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (e) { el.textContent = "Status konnte nicht geprüft werden: " + e.message; }
   }
 
+  let aiQueue = [];
+  let currentProposal = null;
+
+  function clearPreview() {
+    $("ai-preview-box").innerHTML = "<span class='muted'>Keine Datei ausgew\u00e4hlt</span>";
+  }
+
+  $("ai-file").addEventListener("change", () => {
+    const box = $("ai-preview-box");
+    const f = $("ai-file").files[0];
+    if (!f) { clearPreview(); return; }
+    const url = URL.createObjectURL(f);
+    if (f.type === "application/pdf") {
+      box.innerHTML = "";
+      const fr = document.createElement("iframe");
+      fr.src = url; fr.className = "preview-frame";
+      box.appendChild(fr);
+    } else if (f.type.startsWith("image/")) {
+      box.innerHTML = "";
+      const im = document.createElement("img");
+      im.src = url; im.className = "preview-img";
+      box.appendChild(im);
+    } else {
+      box.innerHTML = "<p class='muted'>" + f.name + " \u2013 keine Bild-/PDF-Vorschau. Der erkannte Text erscheint nach dem Auslesen im Formular.</p>";
+    }
+  });
+
+  async function fillAiPropertySelect() {
+    const sel = $("f-property");
+    sel.innerHTML = "";
+    try {
+      const props = await api("/api/properties");
+      props.forEach(pr => {
+        const o = document.createElement("option");
+        o.value = pr.id; o.textContent = pr.code + " \u00b7 " + pr.name;
+        sel.appendChild(o);
+      });
+    } catch (e) {}
+  }
+
+  function showProposal(p) {
+    currentDocId = p.id;
+    currentProposal = p;
+    folderSelect.value = p.folder;
+    $("f-title").value = p.title || "";
+    $("f-creditor").value = p.creditor || "";
+    $("f-doc_date").value = p.doc_date || "";
+    $("f-filename").value = p.suggested_filename || "";
+    $("f-steuerlich").checked = false;
+    $("f-nk_relevant").checked = false;
+    $("f-preview").textContent = p.preview || "";
+    $("ai-form").classList.remove("hidden");
+    $("ai-book").classList.add("hidden");
+  }
+
+  function proposalMsg(p, extra) {
+    return (p.combined ? "\u2709 Zusammengef\u00fcgt. " : "") +
+      (p.attachments ? "\u2709 " + p.attachments + " Anhang/Anh\u00e4nge zus\u00e4tzlich abgelegt. " : "") +
+      (extra || "") + "Felder korrigieren, dann \u201eEinpflegen\u201c. Der Dateiname ist editierbar.";
+  }
+
+  async function processSingleFile(file) {
+    const fd = new FormData();
+    fd.append("files", file);
+    const p = await api("/api/ai/extract", { method: "POST", body: fd });
+    showProposal(p);
+    setMsg(proposalMsg(p, "\u25AA " + file.name + ": "));
+  }
+
+  async function processNextInQueue() {
+    const btn = $("ai-extract-btn");
+    if (!aiQueue.length) {
+      btn.disabled = false;
+      btn.textContent = "Auslesen & vorbef\u00fcllen";
+      setMsg("\u2714 Alle Dateien der Warteschlange sind bearbeitet.");
+      return;
+    }
+    const f = aiQueue.shift();
+    btn.disabled = true;
+    btn.textContent = "KI liest '" + f.name + "' ... (" + (aiQueue.length + 1) + " Datei(en) offen)";
+    try {
+      await processSingleFile(f);
+    } catch (e) {
+      setMsg("Fehler bei " + f.name + ": " + e.message, true);
+      btn.disabled = false;
+      btn.textContent = "Auslesen & vorbef\u00fcllen";
+    }
+  }
+
   $("ai-extract-btn").addEventListener("click", async () => {
     const input = $("ai-file");
-    setMsg(""); $("ai-form").classList.add("hidden");
-    if (!input.files.length) { setMsg("Bitte zuerst eine Datei auswählen.", true); return; }
-    if (input.files.length > 1) {
-      const ok = confirm(
-        input.files.length + " Dateien ausgewählt.\n\n" +
-        "OK = alle zu EINEM Dokument zusammenheften (z. B. Vorder-/Rückseite einer Urkunde).\n" +
-        "Abbrechen = bitte nur eine Datei auswählen (jede einzeln verarbeiten)."
-      );
-      if (!ok) { setMsg("Bitte wählen Sie eine einzelne Datei aus oder bestätigen Sie das Zusammenheften erneut.", true); return; }
+    setMsg("");
+    $("ai-form").classList.add("hidden");
+    if (!input.files.length) { setMsg("Bitte zuerst eine Datei ausw\u00e4hlen.", true); return; }
+    if (input.files.length === 1) {
+      const btn = $("ai-extract-btn");
+      btn.disabled = true;
+      btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
+      try { await processSingleFile(input.files[0]); }
+      catch (e) { setMsg("Fehler: " + e.message, true); }
+      finally { btn.disabled = false; btn.textContent = "Auslesen & vorbef\u00fcllen"; }
+      return;
     }
-    const btn = $("ai-extract-btn");
-    btn.disabled = true;
-    btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
-    try {
-      const fd = new FormData();
-      [...input.files].forEach(f => fd.append("files", f));
-      const p = await api("/api/ai/extract", { method: "POST", body: fd });
-      currentDocId = p.id;
-      folderSelect.value = p.folder;
-      $("f-doc_type").value = p.doc_type || "";
-      $("f-title").value = p.title || "";
-      $("f-creditor").value = p.creditor || "";
-      $("f-amount").value = p.amount == null ? "" : p.amount;
-      $("f-doc_date").value = p.doc_date || "";
-      currentSuggestedName = p.suggested_filename || "";
-      $("f-filename").value = currentSuggestedName;
-      $("f-preview").textContent = p.preview || "";
-      $("ai-form").classList.remove("hidden");
-      $("ai-book").classList.add("hidden");
-      setMsg((p.combined ? "📎 " + input.files.length + " Dateien wurden zu einem PDF zusammengeheftet. " : "") +
-        (p.attachments ? "📎 " + p.attachments + " E-Mail-Anhang/-Anhänge wurden zusätzlich abgelegt. " : "") +
-        "Vorschlag bereit – Felder korrigieren, dann bestätigen. Der Dateiname ist editierbar.");
-    } catch (e) { setMsg("Fehler: " + e.message, true); }
-    finally { btn.disabled = false; btn.textContent = "Auslesen & vorbefüllen"; }
+    const zusammen = confirm(
+      input.files.length + " Dateien ausgew\u00e4hlt.\n\n" +
+      "OK = alle zu EINEM Dokument zusammenf\u00fcgen (z. B. Vorder-/R\u00fcckseite einer Urkunde).\n" +
+      "Abbrechen = jede Datei EINZELN auslesen und nacheinander abfragen."
+    );
+    if (zusammen) {
+      const btn = $("ai-extract-btn");
+      btn.disabled = true;
+      btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
+      try {
+        const fd = new FormData();
+        [...input.files].forEach(f => fd.append("files", f));
+        const p = await api("/api/ai/extract", { method: "POST", body: fd });
+        showProposal(p);
+        setMsg(proposalMsg(p, ""));
+      } catch (e) { setMsg("Fehler: " + e.message, true); }
+      finally { btn.disabled = false; btn.textContent = "Auslesen & vorbef\u00fcllen"; }
+    } else {
+      aiQueue = [...input.files];
+      await processNextInQueue();
+    }
   });
 
   $("ai-approve").addEventListener("click", async () => {
@@ -569,29 +725,34 @@ document.addEventListener("DOMContentLoaded", () => {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           folder: folderSelect.value,
-          doc_type: $("f-doc_type").value,
+          doc_type: currentProposal ? (currentProposal.doc_type || "Dokument") : "Dokument",
           title: $("f-title").value,
           creditor: $("f-creditor").value || null,
-          amount: $("f-amount").value === "" ? null : parseFloat($("f-amount").value),
+          amount: currentProposal && currentProposal.amount != null ? currentProposal.amount : null,
           doc_date: $("f-doc_date").value || null,
-          filename: $("f-filename").value || null
+          filename: $("f-filename").value || null,
+          steuerlich: $("f-steuerlich").checked,
+          nk_relevant: $("f-nk_relevant").checked,
+          property_id: $("f-property").value ? parseInt($("f-property").value, 10) : null
         })
       });
       if (folderSelect.value === "06") $("ai-book").classList.remove("hidden");
-      setMsg("✔ Dokument wurde eingepflegt." + (folderSelect.value === "06" ? " Tipp: Als Kosten verbuchen (grüner Button)." : ""));
+      setMsg("\u2714 Eingepflegt \u2013 die KI hat daraus gelernt." +
+        (folderSelect.value === "06" ? " Tipp: Als Kosten verbuchen (gr\u00fcner Button)." : ""));
+      if (aiQueue.length) { await processNextInQueue(); }
+      else { $("ai-file").value = ""; clearPreview(); loadInboxWarning(); }
     } catch (e) { setMsg("Fehler beim Einpflegen: " + e.message, true); }
   });
 
   $("ai-book").addEventListener("click", async () => {
     if (!currentDocId) return;
     try {
-      const props = await api("/api/properties");
-      const propId = props.length ? props[0].id : null;
+      const propId = $("f-property").value ? parseInt($("f-property").value, 10) : null;
       await api("/api/documents/" + currentDocId + "/book-as-cost", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ property_id: propId })
       });
-      setMsg("✔ Rechnung wurde als Kosten (Kategorie Nebenkosten) verbucht – zu sehen im Reiter Kosten.");
+      setMsg("\u2714 Rechnung wurde als Kosten verbucht \u2013 zu sehen unter Kosten.");
       $("ai-book").classList.add("hidden");
       $("ai-file").value = "";
     } catch (e) { setMsg("Fehler beim Verbuchen: " + e.message, true); }
@@ -603,9 +764,55 @@ document.addEventListener("DOMContentLoaded", () => {
       await api("/api/documents/" + currentDocId + "/reject", { method: "PATCH" });
       setMsg("Dokument wurde verworfen.");
       $("ai-form").classList.add("hidden");
-      $("ai-file").value = "";
+      if (aiQueue.length) { await processNextInQueue(); }
+      else { $("ai-file").value = ""; clearPreview(); loadInboxWarning(); }
     } catch (e) { setMsg("Fehler beim Verwerfen: " + e.message, true); }
   });
+
+  async function loadInboxWarning() {
+    const box = $("ai-inbox-warning");
+    let files = [];
+    try { files = await api("/api/inbox"); } catch (e) { return; }
+    if (!files.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+    box.classList.remove("hidden");
+    box.innerHTML = "";
+    const head = document.createElement("p");
+    head.innerHTML = "\u26A0 <strong>Im Posteingang liegen " + files.length + " Datei(en)</strong> \u2013 dort darf dauerhaft nichts liegen. Bitte auslesen oder l\u00f6schen:";
+    box.appendChild(head);
+    files.forEach(f => {
+      const row = document.createElement("div");
+      row.className = "inbox-row";
+      const name = document.createElement("span");
+      name.textContent = f.name + " (" + Math.max(1, Math.round(f.size / 1024)) + " KB)";
+      const bProc = document.createElement("button");
+      bProc.className = "btn secondary"; bProc.textContent = "Jetzt auslesen";
+      bProc.addEventListener("click", async () => {
+        try {
+          const p = await api("/api/inbox/process", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: f.name })
+          });
+          showProposal(p);
+          setMsg(proposalMsg(p, "Aus dem Posteingang nachgeholt: "));
+          await loadInboxWarning();
+        } catch (e) { setMsg("Fehler: " + e.message, true); }
+      });
+      const bDel = document.createElement("button");
+      bDel.className = "btn danger"; bDel.textContent = "L\u00f6schen";
+      bDel.addEventListener("click", async () => {
+        if (!confirm(f.name + " endg\u00fcltig l\u00f6schen?")) return;
+        try {
+          await api("/api/inbox/delete", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: f.name })
+          });
+          await loadInboxWarning();
+        } catch (e) { alert("Fehler: " + e.message); }
+      });
+      row.append(name, bProc, bDel);
+      box.appendChild(row);
+    });
+  }
 
   // ---------------------------------------------------------------- Kosten
   async function loadCosts() {
@@ -636,17 +843,6 @@ document.addEventListener("DOMContentLoaded", () => {
     $("costs-sum").textContent = "Summe: " + eur(sum);
   }
   $("cost-year").addEventListener("change", loadCosts);
-  $("btn-show-cost-form").addEventListener("click", async () => {
-    $("form-cost").classList.toggle("hidden");
-    if ($("form-cost").classList.contains("hidden")) return;
-    const props = await api("/api/properties");
-    const units = await api("/api/units");
-    const selP = $("c-property"), selU = $("c-unit");
-    selP.innerHTML = ""; selU.innerHTML = "<option value=''>– auf alle Einheiten verteilen –</option>";
-    props.forEach(p => { const o = document.createElement("option"); o.value = p.id; o.textContent = p.code + " · " + p.name; selP.appendChild(o); });
-    units.forEach(u => { const o = document.createElement("option"); o.value = u.id; o.textContent = u.code + " · " + u.label; selU.appendChild(o); });
-    $("c-date").value = new Date().toISOString().slice(0, 10);
-  });
   $("form-cost").addEventListener("submit", async e => {
     e.preventDefault();
     try {
@@ -672,6 +868,73 @@ document.addEventListener("DOMContentLoaded", () => {
       await loadCosts();
     } catch (err) { alert("Fehler: " + err.message); }
   });
+
+  async function loadNkStatus() {
+    const rows = await api("/api/nk-status");
+    const rem = await api("/api/reminders");
+    const years = new Set(rows.map(r => r.year));
+    rem.filter(r => r.kind === "nk").forEach(r => years.add(r.year));
+    if (currentYear - 1 > 2000) years.add(currentYear - 1);
+    const byYear = Object.fromEntries(rows.map(r => [r.year, r]));
+    const list = [...years].sort((a, b) => b - a).map(y => Object.assign({ year: y }, byYear[y] || {}));
+    fill("tbl-nk-status", list, [
+      r => r.year,
+      r => r.zugestellt ? badge("zugestellt", "green") : badge("offen", "red"),
+      r => r.zugestellt_am || "–",
+      r => {
+        const b = document.createElement("button");
+        b.className = "btn secondary"; b.style.padding = "4px 10px";
+        b.textContent = r.zugestellt ? "Häkchen entfernen" : "Als zugestellt markieren";
+        b.addEventListener("click", async () => {
+          try {
+            await api("/api/nk-status", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ year: r.year, zugestellt: !r.zugestellt })
+            });
+            await loadNkStatus();
+          } catch (e) { alert("Fehler: " + e.message); }
+        });
+        return b;
+      }
+    ]);
+  }
+
+  let expandedFlaechen = new Set();
+  async function toggleFlaechen(prop, tr) {
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains("expand-row")) { next.remove(); expandedFlaechen.delete(prop.id); return; }
+    expandedFlaechen.add(prop.id);
+    const rooms = await api("/api/rooms?property_id=" + prop.id);
+    const er = document.createElement("tr");
+    er.className = "expand-row";
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    if (!rooms.length) {
+      td.innerHTML = "<span class='muted'>Keine Flächen erfasst.</span>";
+    } else {
+      const inner = document.createElement("table");
+      inner.className = "inner-table";
+      inner.innerHTML = "<thead><tr><th>Liegenschaft</th><th>Flur</th><th>Flurstück</th><th>Raum / Fläche</th><th>m²</th><th>Anrechnung</th><th>anrechenbar</th></tr></thead><tbody></tbody>";
+      const tb = inner.querySelector("tbody");
+      rooms.forEach(r => {
+        const row = document.createElement("tr");
+        [r.liegenschaft || "–", r.flur || "–", r.flurstueck || "–", r.raum,
+         r.flaeche == null ? "–" : num(r.flaeche, 2), num(r.anrechnung, 2),
+         r.flaeche == null ? "–" : num(r.flaeche * (r.anrechnung ?? 1), 2)].forEach(v => {
+          const c = document.createElement("td"); c.textContent = v; row.appendChild(c);
+        });
+        tb.appendChild(row);
+      });
+      const sumW = rooms.reduce((a, r) => a + (r.flaeche || 0) * (r.anrechnung ?? 1), 0);
+      const sumT = rooms.reduce((a, r) => a + (r.flaeche || 0), 0);
+      const foot = document.createElement("p");
+      foot.className = "muted small";
+      foot.textContent = "Summe: " + num(sumT, 2) + " m² · anrechenbar " + num(sumW, 2) + " m²";
+      td.append(inner, foot);
+    }
+    er.appendChild(td);
+    tr.after(er);
+  }
 
   // ---------------------------------------------------------------- Nebenkosten
   $("nk-year").value = currentYear - 1;
@@ -772,7 +1035,6 @@ document.addEventListener("DOMContentLoaded", () => {
       box.appendChild(card);
     });
   }
-  $("btn-show-depot-form").addEventListener("click", () => $("form-depot").classList.toggle("hidden"));
   $("form-depot").addEventListener("submit", async e => {
     e.preventDefault();
     try {
@@ -920,5 +1182,5 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (e) { alert("Fehler: " + e.message); }
   });
 
-  showPage("dashboard");
+  showPage("start");
 });

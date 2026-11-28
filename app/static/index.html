@@ -10,34 +10,44 @@
 <aside class="sidebar">
   <div class="logo">🏢<span>Immobilien-<br>Manager</span></div>
   <nav>
+    <button data-page="start" class="active">🏠 Start</button>
+    <div class="nav-group">Posteingang</div>
+    <button data-page="ai">📥 Posteingang</button>
     <div class="nav-group">Übersicht</div>
-    <button data-page="dashboard" class="active">📊 Dashboard</button>
+    <button data-page="dashboard">📊 Dashboard</button>
     <button data-page="controlling">📈 Controlling</button>
     <div class="nav-group">Verwaltung</div>
     <button data-page="objects">🏠 Objekte &amp; Einheiten</button>
-    <button data-page="rooms">📐 Flächen</button>
     <button data-page="tenants">👤 Mieter</button>
-    <button data-page="insurances">🛡 Versicherungen</button>
-    <button data-page="audit">📜 Protokoll</button>
     <button data-page="leases">📝 Verträge</button>
     <button data-page="tasks">✅ Aufgaben</button>
     <button data-page="contacts">📇 Kontakte</button>
-    <button data-page="contacts">📇 Kontakte</button>
     <div class="nav-group">Finanzen</div>
-    <button data-page="ai">🤖 KI-Eingang</button>
     <button data-page="costs">💶 Kosten</button>
     <button data-page="nk">🧾 Nebenkosten</button>
-    <button data-page="depot">🏦 Depot (08)</button>
+    <button data-page="depot">🏦 Depot</button>
+    <button data-page="insurances">🛡 Versicherungen</button>
     <div class="nav-group">Archiv</div>
-    <button data-page="documents">🗂️ Dokumente</button>
-    <button data-page="settings">⚙️ Einstellungen</button>
+    <button data-page="documents">🗂 Dokumente</button>
     <button data-page="audit">📜 Protokoll</button>
+    <button data-page="settings">⚙ Einstellungen</button>
   </nav>
   <div class="sidebar-footer">🔒 100 % lokal · Ablage im Windows-Explorer</div>
 </aside>
 
 <main>
-  <section id="page-dashboard" class="page active">
+  <div id="topbar" class="topbar">
+    <span id="clock-date" class="clock-date"></span>
+    <span id="clock-time" class="clock-time"></span>
+  </div>
+
+  <section id="page-start" class="page active">
+    <div class="page-head"><h1 id="start-greeting">Willkommen</h1></div>
+    <p class="hint" id="start-date-line"></p>
+    <div class="tiles" id="start-tiles"></div>
+  </section>
+
+  <section id="page-dashboard" class="page">
     <div class="page-head"><h1>Dashboard</h1><div class="head-note" id="dash-year-label"></div></div>
     <div class="cards" id="dash-kpis"></div>
     <div class="two-col">
@@ -51,6 +61,11 @@
         <ul id="dash-tasks" class="task-list"></ul>
         <button class="btn secondary" data-goto="tasks">Alle Aufgaben</button>
       </div>
+    </div>
+    <div class="card-panel">
+      <h3>Erinnerungen &amp; Fristen</h3>
+      <p class="hint">Fristen der Datumsuhr: u. a. Nebenkostenabrechnung (sp&auml;testens 31.12. des Folgejahres zustellen) und &uuml;berf&auml;llige Aufgaben.</p>
+      <ul id="dash-reminders" class="task-list"></ul>
     </div>
   </section>
 
@@ -200,32 +215,43 @@
   </section>
 
   <section id="page-ai" class="page">
-    <div class="page-head"><h1>KI-Eingang</h1></div>
-    <div class="card-panel">
-      <div id="ai-status" class="status-line">Prüfe Ollama-Status ...</div>
-      <div class="upload-row">
-        <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg,.eml,.docx" multiple>
-        <span class="muted small">Mehrere Dateien auswählen: Fotos (Vorder-/Rückseite) + PDFs werden zu einem Dokument zusammengeheftet. Auch .eml (E-Mail mit Anhängen) und .docx (Word: Text + eingebettete Bilder werden extrahiert).</span>
-        <button id="ai-extract-btn" class="btn primary">Auslesen &amp; vorbefüllen</button>
+    <div class="page-head"><h1>Posteingang</h1></div>
+    <div id="ai-inbox-warning" class="inbox-warning hidden"></div>
+    <div class="ai-split">
+      <div class="card-panel ai-left">
+        <div id="ai-status" class="status-line">Prüfe Ollama-Status ...</div>
+        <div class="upload-row">
+          <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg,.eml,.docx" multiple>
+          <span class="muted small">Mehrere Dateien sind erlaubt: Die Software fragt vorher, ob sie zu EINEM Dokument zusammengefügt werden (z. B. Vorder-/Rückseite) oder ob jede einzeln ausgelesen wird.</span>
+          <button id="ai-extract-btn" class="btn primary">Auslesen &amp; vorbefüllen</button>
+        </div>
+        <div id="ai-message" class="msg"></div>
+        <div id="ai-form" class="hidden">
+          <h3>Vorschlag – Ist das so richtig?</h3>
+          <div class="grid">
+            <label>Ordner<select id="f-folder"></select></label>
+            <label>Titel<input id="f-title"></label>
+            <label>Datum (Brief-/Belegdatum)<input type="date" id="f-doc_date"></label>
+            <label>Kreditor / Absender<input id="f-creditor"></label>
+            <label>Immobilie<select id="f-property"></select></label>
+            <label>Dateiname (Schema, editierbar)<input id="f-filename"></label>
+          </div>
+          <div class="check-row">
+            <label class="check"><input type="checkbox" id="f-steuerlich"> Relevant für die Steuererklärung</label>
+            <label class="check"><input type="checkbox" id="f-nk_relevant"> Relevant für die Nebenkostenabrechnung</label>
+          </div>
+          <details class="preview"><summary>Erkannter Text (Vorschau)</summary><pre id="f-preview"></pre></details>
+          <div class="actions">
+            <button id="ai-approve" class="btn primary">✔ Einpflegen</button>
+            <button id="ai-book" class="btn green hidden">💶 Als Kosten verbuchen</button>
+            <button id="ai-reject" class="btn danger">✘ Verwerfen</button>
+          </div>
+        </div>
       </div>
-      <div id="ai-message" class="msg"></div>
-      <div id="ai-form" class="hidden">
-        <h3>Vorschlag der KI – Ist das so richtig?</h3>
-        <div class="grid">
-          <label>Ordner<select id="f-folder"></select></label>
-          <label>Dokumenttyp<input id="f-doc_type"></label>
-          <label>Titel<input id="f-title"></label>
-          <label>Kreditor / Absender<input id="f-creditor"></label>
-          <label>Betrag (EUR)<input type="number" step="0.01" id="f-amount"></label>
-          <label>Datum<input type="date" id="f-doc_date"></label>
-          <label>Dateiname (Schema: Ordner_Typ_Datum_Titel)<input id="f-filename"></label>
-        </div>
-        <details class="preview"><summary>Erkannter Text (Vorschau)</summary><pre id="f-preview"></pre></details>
-        <div class="actions">
-          <button id="ai-approve" class="btn primary">✔ Einpflegen</button>
-          <button id="ai-book" class="btn green hidden">💶 Als Kosten verbuchen</button>
-          <button id="ai-reject" class="btn danger">✘ Verwerfen</button>
-        </div>
+      <div class="card-panel ai-right">
+        <h3>Dokument-Vorschau</h3>
+        <p class="muted small">Die ausgewählte Datei wird hier angezeigt – so kannst du direkt ablesen, ohne das Fenster zu wechseln.</p>
+        <div id="ai-preview-box" class="preview-box"><span class="muted">Keine Datei ausgewählt</span></div>
       </div>
     </div>
   </section>
@@ -233,9 +259,8 @@
   <section id="page-costs" class="page">
     <div class="page-head"><h1>Kosten</h1>
       <select id="cost-year" class="inline-select"></select>
-      <button class="btn primary" id="btn-show-cost-form">＋ Kosten erfassen</button>
     </div>
-    <form id="form-cost" class="form-panel hidden">
+    <form id="form-cost" class="form-panel hidden" data-manual="1">
       <h3>Kosten / Rechnung erfassen</h3>
       <div class="grid">
         <label>Datum (Belegdatum)<input type="date" id="c-date" required></label>
@@ -282,7 +307,11 @@
       </table>
     </div>
     <div class="sum-line" id="nk-sum"></div>
+    <h2 class="sub-head">Zustellung der Abrechnungen</h2>
+    <p class="hint">Spätestens am 31.12. des Folgejahres muss die Abrechnung dem Mieter vorliegen. Hier häkeln, wenn zugestellt.</p>
+    <div class="table-wrap"><table id="tbl-nk-status"><thead><tr><th>Jahr</th><th>zugestellt?</th><th>am</th><th></th></tr></thead><tbody></tbody></table></div>
   </section>
+
 
   <section id="page-contacts" class="page">
     <div class="page-head"><h1>Kontaktebuch</h1>
@@ -348,12 +377,11 @@
   </section>
 
   <section id="page-depot" class="page">
-    <div class="page-head"><h1>Depot &amp; Kapitalanlagen (Ordner 08)</h1>
-      <button class="btn primary" id="btn-show-depot-form">＋ Buchung erfassen</button>
+    <div class="page-head"><h1>Depot &amp; Kapitalanlagen</h1>
     </div>
     <p class="hint">Eine Zeile je Kauf; Verkäufe mit negativer Anzahl/Wert und Bemerkung „VERKAUF“. Eingezahlt werden nur Kaltmiete und V+V-Anteil der Steuererstattung – Dividenden decken Versicherung und laufende Kosten.</p>
     <div class="cards" id="depot-kpis"></div>
-    <form id="form-depot" class="form-panel hidden">
+    <form id="form-depot" class="form-panel hidden" data-manual="1">
       <h3>Depot-Buchung erfassen</h3>
       <div class="grid">
         <label>Wertpapier<input id="d-name" required placeholder="FTSE All-World High Dividend Yield USD (Dist)"></label>
@@ -377,11 +405,10 @@
   </section>
 
   <section id="page-insurances" class="page">
-    <div class="page-head"><h1>Versicherungen (Ordner 07)</h1>
-      <button class="btn primary" id="btn-show-insurance-form">＋ Versicherung</button>
+    <div class="page-head"><h1>Versicherungen</h1>
     </div>
     <div class="cards" id="ins-kpis"></div>
-    <form id="form-insurance" class="form-panel hidden">
+    <form id="form-insurance" class="form-panel hidden" data-manual="1">
       <h3>Versicherung erfassen</h3>
       <div class="grid">
         <label>Gesellschaft<input id="i-company" required placeholder="Allianz Versicherungs-AG"></label>
@@ -450,7 +477,7 @@
   </section>
 
   <section id="page-documents" class="page">
-    <div class="page-head"><h1>Dokumente (Ordner 00–08)</h1></div>
+    <div class="page-head"><h1>Dokumente</h1></div>
     <div class="table-wrap">
       <table id="tbl-documents">
         <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>Kreditor</th><th>Betrag</th><th>Datum</th><th>Status</th><th>Aktionen</th></tr></thead>

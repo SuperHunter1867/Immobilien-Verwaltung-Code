@@ -44,7 +44,8 @@ def esc(s):
 import re as _re
 
 def _upgrade_text(t: str) -> str:
-    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.3 · 28.11.2026")
+    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.4 · 28.11.2026")
+
     t = _re.sub(
         r"\(2\) Dateinamen-Schema:.*?mit Dominik sprechen\.",
         "(2) Dateinamen-Schema: UMGESETZT 28.11.2026 (v1.2): je-Ordner-Muster aktiv "
@@ -60,6 +61,39 @@ def _upgrade_text(t: str) -> str:
         "Dateinamen je Ordner: Standard 'JJJJ-MM-TT_Typ_Stichwort', Ordner 08 eigenes Muster "
         "('Einzahlung_MM-JJ_Stichwort', 'Dividende_MM-JJ_Stichwort', 'Auszahlung_...'), editierbar. "
         "Davor fertig: Datenbank + lokale KI-Beleg-Workflow")
+    # --- v1.3/v1.4-Upgrade: Umbenennung, KI-Lernen, Datumsuhr, Datenordnererkennung ---
+    t = t.replace("KI-Eingang", "Posteingang")
+    t = t.replace(
+        "(7) Physische Ablage (Windows-Explorer): UMGESETZT 28.11.2026",
+        "(8) Datenordner-Standort: UMGESETZT 28.11.2026 (v1.4) - Dominiks Daten liegen in "
+        "D:\\12345\\KI\\Immobilien-Manager-Daten. Erkennung in db.py::_find_data_dir in dieser "
+        "Reihenfolge: (1) Zeigerdatei 'daten-ort.txt' im Programmordner, (2) Standardort "
+        "C:\\Users\\<Name>\\Immobilien-Manager-Daten wenn dort immobilien.db liegt, "
+        "(3) automatische Suche auf Laufwerken C:-H: bis 3 Ebenen Tiefe nach "
+        "'Immobilien-Manager-Daten/immobilien.db', (4) Rueckfall: Standardort neu anlegen. "
+        "Einstellungen-Seite schreibt die Zeigerdatei mit. "
+        "(7) Physische Ablage (Windows-Explorer): UMGESETZT 28.11.2026")
+    t = t.replace(
+        "Davor fertig: Datenbank + lokale KI-Beleg-Workflow",
+        "Fertig (v1.4): 'Posteingang' (vorher KI-Eingang) als eigene Gruppe ganz oben in der Sidebar. "
+        "KI lernt mit: Jede Korrektur von Dominik beim Einpflegen wird als Lernbeispiel (Tabelle "
+        "ai_examples) gespeichert und in den Prompt eingebaut - gleichartige Belege werden kuenftig "
+        "automatisch richtig zugeordnet. Dokument-Vorschau rechts neben dem Formular (PDF/Bild direkt "
+        "sichtbar zum Ablesen). Startseite mit Begruessung und Kacheln zu allen Modulen. Datumsuhr oben "
+        "rechts (Live-Datum/Uhrzeit) als Basis fuer Erinnerungen: Dashboard-Panel 'Erinnerungen & "
+        "Fristen' meldet u. a. faellige Nebenkostenabrechnungen (Frist 31.12. des Folgejahres; Zustell-" 
+        "haekchen auf der Nebenkosten-Seite, Tabelle nk_abrechnungen) und ueberfaellige Aufgaben. "
+        "Posteingang-Ordner-Regel: inbox/ muss leer bleiben; liegen Dateien drin (z. B. nach Abbruch), "
+        "warnt die App und bietet 'Jetzt auslesen' oder 'Loeschen' (/api/inbox, /api/inbox/process, "
+        "/api/inbox/delete). Vorschlagsformular: Felder Ordner, Titel, Datum (Brief-/Belegdatum), "
+        "Kreditor, Immobilie (Zuordnung), Dateiname (editierbar) + zwei Haken 'Relevant fuer die "
+        "Steuererklaerung' und 'Relevant fuer die Nebenkostenabrechnung' (wandern bei der Buchung in "
+        "die Kosten); Dokumenttyp- und Betrag-Feld entfernt (Betrag bleibt intern gespeichert). "
+        "Mehrere Dateien: Vorher-Frage 'Zusammenfuegen?' - Nein = jede Datei einzeln nacheinander "
+        "(Warteschlange). +Buttons auf Versicherungen/Kosten/Depot entfernt (Pflege nur noch ueber den "
+        "Posteingang); 'Neuer Kontakt' bleibt. Flaechen gehoeren zu Objekte & Einheiten: Klick auf "
+        "eine Objektzeile klappt die Flaechen/Tabelle der Liegenschaft aus. "
+        "Davor fertig (v1.2): Datenbank + lokale KI-Beleg-Workflow")
     return t
 
 CONTENT = [(k, _upgrade_text(v)) for k, v in CONTENT]

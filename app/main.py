@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pypdf import PdfReader, PdfWriter
 from pydantic import BaseModel
 
-from db import CATEGORIES, DATA_DIR, FOLDER_LABELS, _ensure_physical_folders, folder_dir, get_connection, get_setting, init_db, set_setting
+from db import CATEGORIES, DATA_DIR, FOLDER_LABELS, PROGRAM_ROOT, _ensure_physical_folders, folder_dir, get_connection, get_setting, init_db, set_setting, write_data_marker
 
 STATIC_DIR = Path(__file__).parent / "static"
 INBOX_DIR = DATA_DIR / "inbox"
@@ -30,7 +30,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -176,7 +176,24 @@ def build_prompt(text: str) -> str:
     conn = get_connection()
     props = [r["code"] for r in conn.execute("SELECT code FROM properties")]
     units = [r["code"] for r in conn.execute("SELECT code FROM units")]
+    examples = conn.execute(
+        "SELECT original, corrected FROM ai_examples ORDER BY id DESC LIMIT 8"
+    ).fetchall()
     conn.close()
+    example_lines = []
+    for ex in examples:
+        try:
+            o = json.loads(ex["original"])
+            c = json.loads(ex["corrected"])
+        except Exception:
+            continue
+        example_lines.append(
+            f"Beispiel: aehnliches Dokument war vom Typ '{o.get('doc_type')}' in Ordner {o.get('folder')} "
+            f"(Titel '{o.get('title')}'). Korrektur des Besitzers: Typ '{c.get('doc_type')}' "
+            f"Ordner {c.get('folder')}, Titel '{c.get('title')}', Kreditor '{c.get('creditor') or '-'}'. "
+            "Ordne gleichartige Dokumente genauso zu."
+        )
+    examples_block = ("\n".join(example_lines) + "\n\n") if example_lines else ""
     return f"""Du bist ein Assistent fuer Immobilienverwaltung. Analysiere das folgende Dokument und antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text).
 
 Erlaubte Ordner-Codes:
@@ -184,6 +201,8 @@ Erlaubte Ordner-Codes:
 
 Bekannte Immobilien: {', '.join(props) or 'keine'}
 Bekannte Einheiten: {', '.join(units) or 'keine'}
+
+{examples_block}Gelernte Zuordnungen des Besitzers haben Vorrang.
 
 Antworte mit diesem JSON-Schema:
 {{
@@ -272,6 +291,12 @@ async def _ai_extract_impl(files: list[UploadFile] = File(...)):
         content = await file.read()
         target.write_bytes(content)
 
+    return _process_target(target, len(files))
+
+
+def _process_target(target: Path, n_files: int) -> dict:
+    """Kern des KI-Eingangs: Datei auslesen, KI-Vorschlag, Entwurf in der DB.
+    Wird vom Upload und vom Posteingang-Nachholen benutzt."""
     try:
         text = extract_text(target)
     except HTTPException:
@@ -413,7 +438,7 @@ async def _ai_extract_impl(files: list[UploadFile] = File(...)):
             if dest != final_path:
                 shutil.move(str(final_path), str(dest))
         proposal["file_path"] = str(final_path)
-        proposal["combined"] = len(files) > 1
+        proposal["combined"] = n_files > 1
         proposal["suggested_filename"] = suggest_filename(proposal, target)
 
         for apath in attachments:
@@ -503,12 +528,15 @@ def suggest_filename(proposal: dict, file_path: Path) -> str:
 
 class DocumentApprove(BaseModel):
     folder: str
-    doc_type: str
     title: str
+    doc_type: str | None = None
     creditor: str | None = None
     amount: float | None = None
     doc_date: str | None = None
     filename: str | None = None
+    steuerlich: bool = False
+    nk_relevant: bool = False
+    property_id: int | None = None
 
 
 @app.patch("/api/documents/{doc_id}/approve")
@@ -520,6 +548,22 @@ def approve_document(doc_id: int, body: DocumentApprove):
         doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
         if doc is None:
             raise HTTPException(404, "Dokument nicht gefunden")
+
+        # KI lernt: Unterschied zwischen Vorschlag und Korrektur als Beispiel speichern
+        original = {
+            "folder": doc["folder"], "doc_type": doc["doc_type"], "title": doc["title"],
+            "creditor": doc["creditor"], "amount": doc["amount"], "doc_date": doc["doc_date"],
+        }
+        corrected = {
+            "folder": body.folder, "doc_type": body.doc_type or doc["doc_type"],
+            "title": body.title, "creditor": body.creditor, "amount": body.amount,
+            "doc_date": body.doc_date,
+        }
+        if any(original[k] != corrected[k] for k in original):
+            conn.execute(
+                "INSERT INTO ai_examples (original, corrected) VALUES (?,?)",
+                (json.dumps(original, ensure_ascii=False), json.dumps(corrected, ensure_ascii=False)),
+            )
 
         new_path = None
         if body.filename:
@@ -536,18 +580,21 @@ def approve_document(doc_id: int, body: DocumentApprove):
 
         cur = conn.execute(
             "UPDATE documents SET folder=?, doc_type=?, title=?, creditor=?, amount=?, "
-            "doc_date=?, ai_status='approved'"
+            "doc_date=?, steuerlich=?, nk_relevant=?, property_id=?, ai_status='approved'"
             + (", file_path=?" if new_path else "")
             + " WHERE id=?",
             (
-                body.folder, body.doc_type, body.title, body.creditor, body.amount,
-                body.doc_date,
+                body.folder, body.doc_type or doc["doc_type"], body.title, body.creditor,
+                body.amount, body.doc_date,
+                1 if body.steuerlich else 0, 1 if body.nk_relevant else 0, body.property_id,
                 *([str(new_path)] if new_path else []),
                 doc_id,
             ),
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Dokument nicht gefunden")
+        audit(conn, f"Dokument {doc_id} eingepflegt: {body.title} -> Ordner {body.folder} "
+                    f"({FOLDER_CODES.get(body.folder, body.folder)})")
         conn.commit()
         return {"status": "approved"}
     finally:
@@ -558,11 +605,15 @@ def approve_document(doc_id: int, body: DocumentApprove):
 def reject_document(doc_id: int):
     conn = get_connection()
     try:
+        doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if doc is None:
+            raise HTTPException(404, "Dokument nicht gefunden")
         cur = conn.execute(
             "UPDATE documents SET ai_status='rejected' WHERE id=?", (doc_id,)
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Dokument nicht gefunden")
+        audit(conn, f"Dokument {doc_id} verworfen: {doc['title']}")
         conn.commit()
         return {"status": "rejected"}
     finally:
@@ -579,7 +630,7 @@ def book_document_as_cost(doc_id: int, body: dict):
             raise HTTPException(404, "Dokument nicht gefunden")
         if doc["ai_status"] != "approved":
             raise HTTPException(400, "Dokument ist noch nicht freigegeben")
-        property_id = body.get("property_id")
+        property_id = body.get("property_id") or doc["property_id"]
         if not property_id:
             property_id = conn.execute("SELECT id FROM properties ORDER BY id LIMIT 1").fetchone()["id"]
 
@@ -598,8 +649,8 @@ def book_document_as_cost(doc_id: int, body: dict):
         buchungs_id = next_buchungs_id(conn, "costs", "A")
         cur = conn.execute(
             "INSERT INTO costs (buchungs_id, date, creditor, description, amount, vat_rate, "
-            "beleg_status, category, property_id, unit_id, document_id, note) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "beleg_status, category, property_id, unit_id, document_id, note, steuerlich, nk_relevant) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 buchungs_id,
                 doc["doc_date"] or datetime.now().strftime("%Y-%m-%d"),
@@ -613,12 +664,136 @@ def book_document_as_cost(doc_id: int, body: dict):
                 body.get("unit_id"),
                 doc_id,
                 doc["title"],
+                doc["steuerlich"] or 0,
+                doc["nk_relevant"] or 0,
             ),
         )
         audit(conn, f"Ausgabe {buchungs_id} gebucht (aus KI-Eingang, Dokument {doc_id}): "
                     f"{doc['creditor'] or ''} {doc['amount'] or 0} EUR")
         conn.commit()
         return {"id": cur.lastrowid, "buchungs_id": buchungs_id}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Posteingang aufräumen
+@app.get("/api/inbox")
+def inbox_list():
+    INBOX_DIR.mkdir(parents=True, exist_ok=True)
+    files = []
+    for p in sorted(INBOX_DIR.iterdir()):
+        if p.is_file():
+            files.append({
+                "name": p.name, "size": p.stat().st_size,
+                "modified": datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
+            })
+    return files
+
+
+class InboxAction(BaseModel):
+    name: str
+
+
+@app.post("/api/inbox/delete")
+def inbox_delete(body: InboxAction):
+    path = INBOX_DIR / sanitize_filename(body.name)
+    if not path.exists():
+        raise HTTPException(404, "Datei nicht gefunden: " + body.name)
+    path.unlink()
+    conn = get_connection()
+    try:
+        audit(conn, f"Posteingang: Datei geloescht ({body.name})")
+        conn.commit()
+    finally:
+        conn.close()
+    return {"status": "deleted"}
+
+
+@app.post("/api/inbox/process")
+def inbox_process(body: InboxAction):
+    path = INBOX_DIR / sanitize_filename(body.name)
+    if not path.exists():
+        raise HTTPException(404, "Datei nicht gefunden: " + body.name)
+    if not ollama_running():
+        raise HTTPException(503, "Ollama laeuft nicht. Bitte Ollama starten.")
+    try:
+        return _process_target(path, 1)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(500, f"Fehler beim Nachverarbeiten: {type(exc).__name__}: {exc}")
+
+
+# ---------------------------------------------------------------- Erinnerungen (Fristen)
+@app.get("/api/reminders")
+def reminders():
+    today = datetime.now().strftime("%Y-%m-%d")
+    year = datetime.now().year
+    conn = get_connection()
+    try:
+        out = []
+        years = set()
+        for row in conn.execute(
+            "SELECT DISTINCT substr(date,1,4) y FROM costs WHERE category='Nebenkosten'"
+        ):
+            if row["y"] and row["y"].isdigit():
+                years.add(int(row["y"]))
+        for row in conn.execute(
+            "SELECT DISTINCT fuer_monat m FROM payments WHERE kind='Nebenkosten' AND fuer_monat IS NOT NULL"
+        ):
+            if row["m"][:4].isdigit():
+                years.add(int(row["m"][:4]))
+        for yy in sorted(y for y in years if y < year):
+            st = conn.execute("SELECT * FROM nk_abrechnungen WHERE year=?", (yy,)).fetchone()
+            if not st or not st["zugestellt"]:
+                due = f"{yy + 1}-12-31"
+                out.append({
+                    "title": f"Nebenkostenabrechnung {yy} an die Mieter zustellen",
+                    "due": due, "overdue": due < today, "kind": "nk",
+                    "year": yy,
+                })
+        for t in conn.execute("SELECT * FROM tasks WHERE done=0 AND due_date IS NOT NULL AND due_date<>''"):
+            if t["due_date"] < today:
+                out.append({"title": "Aufgabe: " + t["title"], "due": t["due_date"], "overdue": True, "kind": "task"})
+        return out
+    finally:
+        conn.close()
+
+
+@app.get("/api/nk-status")
+def nk_status():
+    conn = get_connection()
+    try:
+        return to_dicts(conn.execute("SELECT * FROM nk_abrechnungen ORDER BY year").fetchall())
+    finally:
+        conn.close()
+
+
+class NkStatusIn(BaseModel):
+    year: int
+    zugestellt: bool
+
+
+@app.post("/api/nk-status")
+def set_nk_status(body: NkStatusIn):
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO nk_abrechnungen (year, zugestellt, zugestellt_am) VALUES (?,?,?) "
+            "ON CONFLICT(year) DO UPDATE SET zugestellt=?, zugestellt_am=?",
+            (
+                body.year, 1 if body.zugestellt else 0,
+                datetime.now().strftime("%Y-%m-%d") if body.zugestellt else None,
+                1 if body.zugestellt else 0,
+                datetime.now().strftime("%Y-%m-%d") if body.zugestellt else None,
+            ),
+        )
+        audit(conn, f"Nebenkostenabrechnung {body.year}: "
+                    f"{"als zugestellt markiert" if body.zugestellt else "zugestellt-Häkchen entfernt"}")
+        conn.commit()
+        return {"status": "ok"}
     finally:
         conn.close()
 
@@ -931,7 +1106,8 @@ def snapshot_document(doc_id: int):
 @app.get("/api/settings")
 def get_settings():
     return {
-        "data_root": get_setting("data_root", str(DATA_DIR)),
+        "data_root": str(DATA_DIR),
+        "data_root_setting": get_setting("data_root", str(DATA_DIR)),
     }
 
 
@@ -944,34 +1120,16 @@ def save_settings(body: SettingsIn):
     from pathlib import Path as _P
     root = _P(body.data_root).expanduser()
     if not root.exists():
-        raise HTTPException(400, "Ordner existiert nicht")
+        raise HTTPException(400, "Ordner existiert nicht: " + str(root))
+    if root == DATA_DIR:
+        return {"data_root": str(root), "hinweis": "Das ist bereits der aktive Datenordner."}
     set_setting("data_root", str(root))
-    return {"data_root": str(root)}
-
-
-# ---------------------------------------------------------------- Dashboard
-
-
-# ---------------------------------------------------------------- Einstellungen
-@app.get("/api/settings")
-def get_settings():
+    write_data_marker(root)
     return {
-        "data_root": get_setting("data_root", str(DATA_DIR)),
+        "data_root": str(root),
+        "hinweis": "Gespeichert. Die Software nutzt diesen Ordner ab dem naechsten Start. "
+                   "Bitte bestehende Daten ggf. in diesen Ordner verschieben.",
     }
-
-
-class SettingsIn(BaseModel):
-    data_root: str
-
-
-@app.post("/api/settings")
-def save_settings(body: SettingsIn):
-    from pathlib import Path as _P
-    root = _P(body.data_root).expanduser()
-    if not root.exists():
-        raise HTTPException(400, "Ordner existiert nicht")
-    set_setting("data_root", str(root))
-    return {"data_root": str(root)}
 
 
 # ---------------------------------------------------------------- Dashboard
@@ -1630,6 +1788,7 @@ def create_contact(c: ContactIn):
             "VALUES (?,?,?,?,?,?,?,?,?)",
             (c.kind, c.name, c.company, c.email, c.phone, c.street, c.zip, c.city, c.notes),
         )
+        audit(conn, f"Kontakt angelegt: {c.kind} - {c.name}")
         conn.commit()
         return {"id": cur.lastrowid}
     except Exception as exc:

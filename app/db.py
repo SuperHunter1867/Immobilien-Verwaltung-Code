@@ -12,15 +12,62 @@ Die Daten liegen bewusst AUSSERHALB des Programmordners, damit Updates
 """
 import shutil
 import sqlite3
+import sys
 from pathlib import Path
 
-DATA_DIR = Path.home() / "Immobilien-Manager-Daten"
+PROGRAM_ROOT = Path(__file__).resolve().parent.parent
+DATA_MARKER = PROGRAM_ROOT / "daten-ort.txt"
+_DEFAULT_DATA_DIR = Path.home() / "Immobilien-Manager-Daten"
+LEGACY_DATA_DIR = PROGRAM_ROOT / "data"
+
+
+def _find_data_dir() -> Path:
+    """Findet den Datenordner in dieser Reihenfolge:
+    1. Zeigerdatei 'daten-ort.txt' im Programmordner (Pfad in Zeile 1)
+    2. Standardort im Benutzerordner (C:\\Users\\...\\Immobilien-Manager-Daten)
+    3. automatische Suche auf allen Laufwerken (bis 3 Ebenen tief),
+       damit ein umgezogener Datenordner (z. B. D:\\12345\\KI\\...) gefunden wird
+    4. Rueckfallposition: Standardort (wird dann neu angelegt)
+    """
+    try:
+        if DATA_MARKER.exists():
+            p = Path(DATA_MARKER.read_text(encoding="utf-8").strip().strip('"'))
+            if p.is_dir():
+                return p
+    except Exception:
+        pass
+    if (_DEFAULT_DATA_DIR / "immobilien.db").exists():
+        return _DEFAULT_DATA_DIR
+    if sys.platform == "win32":
+        for letter in "CDEFGH":
+            root = Path(letter + ":/")
+            if not root.exists():
+                continue
+            for pattern in (
+                "Immobilien-Manager-Daten/immobilien.db",
+                "*/Immobilien-Manager-Daten/immobilien.db",
+                "*/*/Immobilien-Manager-Daten/immobilien.db",
+            ):
+                for hit in root.glob(pattern):
+                    return hit.parent
+    return _DEFAULT_DATA_DIR
+
+
+DATA_DIR = _find_data_dir()
 DB_PATH = DATA_DIR / "immobilien.db"
-LEGACY_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+SETTINGS_PATH = DATA_DIR / "einstellungen.json"
 
 # Die physische Ablage (Windows-Explorer) ist die Quelle: Die Software zieht
 # ihre Daten direkt aus den Ordnern 00-08 und 99 Allgemein.
-SETTINGS_PATH = DATA_DIR / "einstellungen.json"
+
+
+def write_data_marker(path: Path) -> None:
+    """Schreibt den Datenordner-Pfad als Zeigerdatei in den Programmordner."""
+    try:
+        DATA_MARKER.write_text(str(path), encoding="utf-8")
+    except Exception:
+        pass
 
 FOLDER_ORDER = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "99"]
 
@@ -192,6 +239,21 @@ CREATE TABLE IF NOT EXISTS tasks (
     done      INTEGER NOT NULL DEFAULT 0,
     created_at TEXT DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS ai_examples (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    original   TEXT NOT NULL,   -- KI-Vorschlag (JSON)
+    corrected  TEXT NOT NULL,   -- Korrektur des Besitzers (JSON)
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS nk_abrechnungen (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    year          INTEGER NOT NULL UNIQUE,
+    zugestellt    INTEGER NOT NULL DEFAULT 0,
+    zugestellt_am TEXT,
+    note          TEXT
+);
 """
 
 CATEGORIES = [
@@ -295,6 +357,9 @@ def init_db() -> None:
         ("doc_date", "TEXT"),
         ("creditor", "TEXT"),
         ("parent_id", "INTEGER"),
+        ("steuerlich", "INTEGER DEFAULT 0"),
+        ("nk_relevant", "INTEGER DEFAULT 0"),
+        ("property_id", "INTEGER"),
     ])
     _ensure_columns(conn, "costs", [
         ("buchungs_id", "TEXT"),
@@ -314,6 +379,10 @@ def init_db() -> None:
     _ensure_columns(conn, "leases", [
         ("zahlungstermin", "TEXT"),
         ("note", "TEXT"),
+    ])
+    _ensure_columns(conn, "costs", [
+        ("steuerlich", "INTEGER DEFAULT 0"),
+        ("nk_relevant", "INTEGER DEFAULT 0"),
     ])
 
     if conn.execute("SELECT COUNT(*) FROM properties").fetchone()[0] == 0:
