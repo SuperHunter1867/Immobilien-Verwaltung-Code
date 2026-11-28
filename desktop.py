@@ -48,7 +48,7 @@ def main() -> int:
         height=860,
         min_size=(960, 640),
     )
-    webview.start()
+    webview.start(maximized=True)
     return 0
 
 
