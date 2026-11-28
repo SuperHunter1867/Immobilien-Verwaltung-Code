@@ -18,6 +18,12 @@ DATA_DIR = Path.home() / "Immobilien-Manager-Daten"
 DB_PATH = DATA_DIR / "immobilien.db"
 LEGACY_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
+# Die physische Ablage (Windows-Explorer) ist die Quelle: Die Software zieht
+# ihre Daten direkt aus den Ordnern 00-08 und 99 Allgemein.
+SETTINGS_PATH = DATA_DIR / "einstellungen.json"
+
+FOLDER_ORDER = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "99"]
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS properties (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -217,6 +223,49 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+FOLDER_LABELS = {
+    "00": "00 Buchhaltung",
+    "01": "01 Urkunden",
+    "02": "02 Objektdokumentation",
+    "03": "03 Mietunterlagen - Vorlagen & Formulare",
+    "04": "04 Ausschreibungen",
+    "05": "05 Mietverhältnisse - Mieterakten",
+    "06": "06 Rechnungen",
+    "07": "07 Versicherungen",
+    "08": "08 Investment - Depot",
+    "99": "99 Allgemein",
+}
+
+
+def _ensure_physical_folders() -> None:
+    """Legt die physische Ordnerstruktur an (Windows-Explorer), falls sie fehlt."""
+    for code in FOLDER_ORDER:
+        d = DATA_DIR / FOLDER_LABELS.get(code, code)
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def get_setting(key: str, default: str = "") -> str:
+    if SETTINGS_PATH.exists():
+        import json
+        try:
+            return json.loads(SETTINGS_PATH.read_text(encoding="utf-8")).get(key, default)
+        except Exception:
+            return default
+    return default
+
+
+def set_setting(key: str, value: str) -> None:
+    import json
+    data = {}
+    if SETTINGS_PATH.exists():
+        try:
+            data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    data[key] = value
+    SETTINGS_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def init_db() -> None:
     """Legt Tabellen an, migriert alte Bestaende und befuellt Beispieldaten."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -230,6 +279,7 @@ def init_db() -> None:
 
     conn = get_connection()
     conn.executescript(SCHEMA)
+    _ensure_physical_folders()
 
     _ensure_columns(conn, "documents", [
         ("amount", "REAL"),

@@ -85,6 +85,7 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (name === "costs") await loadCosts();
       else if (name === "nk") await calcNk();
       else if (name === "documents") await loadDocuments();
+      else if (name === "settings") await loadSettings();
     } catch (e) { console.error(e); }
   }
 
@@ -904,6 +905,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const rows = await api("/api/audit");
     fill("tbl-audit", rows, [r => r.ts, r => r.what]);
   }
+
+  async function loadSettings() {
+    const s = await api("/api/settings");
+    $("s-data_root").value = s.data_root;
+  }
+  $("btn-save-settings").addEventListener("click", async () => {
+    try {
+      await api("/api/settings", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data_root: $("s-data_root").value })
+      });
+      alert("Ablage-Ordner gespeichert: " + $("s-data_root").value);
+    } catch (e) { alert("Fehler: " + e.message); }
+  });
 
   showPage("dashboard");
 });

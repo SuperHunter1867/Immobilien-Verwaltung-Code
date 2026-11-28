@@ -30,9 +30,10 @@
     <button data-page="depot">🏦 Depot (08)</button>
     <div class="nav-group">Archiv</div>
     <button data-page="documents">🗂️ Dokumente</button>
+    <button data-page="settings">⚙️ Einstellungen</button>
     <button data-page="audit">📜 Protokoll</button>
   </nav>
-  <div class="sidebar-footer">🔒 100 % lokal · keine Cloud</div>
+  <div class="sidebar-footer">🔒 100 % lokal · Ablage im Windows-Explorer</div>
 </aside>
 
 <main>
@@ -435,6 +436,18 @@
       <div class="table-wrap"><table id="td-payments"><thead><tr><th>Buchung</th><th>Datum</th><th>Bereich</th><th>Art</th><th>Zahler</th><th>Für Monat</th><th>Betrag</th><th>Status</th></tr></thead><tbody></tbody></table></div>
     </div>
   </div>
+
+  <section id="page-settings" class="page">
+    <div class="page-head"><h1>Einstellungen</h1></div>
+    <div class="card-panel">
+      <h3>Ablage-Ordner (Windows-Explorer)</h3>
+      <p class="hint">Die Software zieht ihre Daten direkt aus dieser Ordnerstruktur – genau so, wie sie im Explorer liegt. Eigene Änderungen dort (neue Dateien, Umbenennen) erkennt die App automatisch.</p>
+      <div class="grid">
+        <label>Ablage-Ordner<input id="s-data_root" placeholder="C:\Users\Dominik\Immobilien-Manager-Daten"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary" id="btn-save-settings">Speichern</button></div>
+    </div>
+  </section>
 
   <section id="page-documents" class="page">
     <div class="page-head"><h1>Dokumente (Ordner 00–08)</h1></div>

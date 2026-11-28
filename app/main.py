@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pypdf import PdfReader, PdfWriter
 from pydantic import BaseModel
 
-from db import CATEGORIES, DATA_DIR, get_connection, init_db
+from db import CATEGORIES, DATA_DIR, FOLDER_LABELS, _ensure_physical_folders, get_connection, get_setting, init_db, set_setting
 
 STATIC_DIR = Path(__file__).parent / "static"
 INBOX_DIR = DATA_DIR / "inbox"
@@ -37,6 +37,7 @@ app = FastAPI(title="Immobilien-Manager", version="0.3.0")
 def on_startup() -> None:
     init_db()
     INBOX_DIR.mkdir(parents=True, exist_ok=True)
+    _ensure_physical_folders()
 
 
 # ---------------------------------------------------------------- Helfer
@@ -356,7 +357,7 @@ async def ai_extract(files: list[UploadFile] = File(...)):
                 proposal["folder"],
                 proposal["doc_type"],
                 proposal["title"],
-                str(target),
+                str(final_path),
                 text,
                 "draft",
                 proposal["amount"],
@@ -364,6 +365,16 @@ async def ai_extract(files: list[UploadFile] = File(...)):
                 proposal["creditor"],
             ),
         )
+        folder_dir = DATA_DIR / FOLDER_LABELS.get(proposal["folder"], proposal["folder"])
+        folder_dir.mkdir(parents=True, exist_ok=True)
+        final_name = sanitize_filename(
+            (body.filename if 'body' in dir() and body.filename else suggest_filename(proposal, target))
+        ) + target.suffix
+        final_path = folder_dir / final_name
+        if target.exists() and final_path != target:
+            target.rename(final_path)
+            target = final_path
+
         conn.commit()
         proposal["id"] = cur.lastrowid
         proposal["folder_label"] = FOLDER_CODES[proposal["folder"]]
@@ -881,7 +892,51 @@ def snapshot_document(doc_id: int):
         conn.close()
 
 
+# ---------------------------------------------------------------- Einstellungen
+@app.get("/api/settings")
+def get_settings():
+    return {
+        "data_root": get_setting("data_root", str(DATA_DIR)),
+    }
+
+
+class SettingsIn(BaseModel):
+    data_root: str
+
+
+@app.post("/api/settings")
+def save_settings(body: SettingsIn):
+    from pathlib import Path as _P
+    root = _P(body.data_root).expanduser()
+    if not root.exists():
+        raise HTTPException(400, "Ordner existiert nicht")
+    set_setting("data_root", str(root))
+    return {"data_root": str(root)}
+
+
 # ---------------------------------------------------------------- Dashboard
+
+
+# ---------------------------------------------------------------- Einstellungen
+@app.get("/api/settings")
+def get_settings():
+    return {
+        "data_root": get_setting("data_root", str(DATA_DIR)),
+    }
+
+
+class SettingsIn(BaseModel):
+    data_root: str
+
+
+@app.post("/api/settings")
+def save_settings(body: SettingsIn):
+    from pathlib import Path as _P
+    root = _P(body.data_root).expanduser()
+    if not root.exists():
+        raise HTTPException(400, "Ordner existiert nicht")
+    set_setting("data_root", str(root))
+    return {"data_root": str(root)}
 
 
 # ---------------------------------------------------------------- Dashboard
