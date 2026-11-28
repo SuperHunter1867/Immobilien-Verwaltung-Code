@@ -7,105 +7,267 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>Immobilien-Manager</h1>
+<aside class="sidebar">
+  <div class="logo">🏢<span>Immobilien-<br>Manager</span></div>
   <nav>
-    <button data-tab="dashboard" class="active">Dashboard</button>
-    <button data-tab="ai">KI-Eingang</button>
-    <button data-tab="properties">Objekte</button>
-    <button data-tab="units">Einheiten</button>
-    <button data-tab="tenants">Mieter</button>
-    <button data-tab="leases">Verträge</button>
-    <button data-tab="documents">Dokumente</button>
+    <div class="nav-group">Übersicht</div>
+    <button data-page="dashboard" class="active">📊 Dashboard</button>
+    <button data-page="controlling">📈 Controlling</button>
+    <div class="nav-group">Verwaltung</div>
+    <button data-page="objects">🏠 Objekte &amp; Einheiten</button>
+    <button data-page="tenants">👤 Mieter</button>
+    <button data-page="leases">📝 Verträge</button>
+    <button data-page="tasks">✅ Aufgaben</button>
+    <div class="nav-group">Finanzen</div>
+    <button data-page="ai">🤖 KI-Eingang</button>
+    <button data-page="costs">💶 Kosten</button>
+    <button data-page="nk">🧾 Nebenkosten</button>
+    <div class="nav-group">Archiv</div>
+    <button data-page="documents">🗂️ Dokumente</button>
   </nav>
-</header>
+  <div class="sidebar-footer">🔒 100 % lokal · keine Cloud</div>
+</aside>
 
 <main>
-  <section id="tab-dashboard" class="tab active">
-    <h2>Dashboard</h2>
-    <div id="dash-cards" class="cards"></div>
+  <section id="page-dashboard" class="page active">
+    <div class="page-head"><h1>Dashboard</h1><div class="head-note" id="dash-year-label"></div></div>
+    <div class="cards" id="dash-kpis"></div>
+    <div class="two-col">
+      <div class="card-panel">
+        <h3>Cashflow <span class="muted" id="dash-chart-year"></span></h3>
+        <div id="dash-chart"></div>
+        <div class="legend"><span class="dot green"></span> Mieteingänge <span class="dot red"></span> Kosten</div>
+      </div>
+      <div class="card-panel">
+        <h3>Anstehende Aufgaben</h3>
+        <ul id="dash-tasks" class="task-list"></ul>
+        <button class="btn secondary" data-goto="tasks">Alle Aufgaben</button>
+      </div>
+    </div>
   </section>
 
-  <section id="tab-ai" class="tab">
-    <h2>KI-Eingang – Dokument auslesen lassen</h2>
-    <div id="ai-status" class="status-line"></div>
-    <div class="upload-row">
-      <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg">
-      <button id="ai-extract-btn">Auslesen &amp; vorbefüllen</button>
+  <section id="page-controlling" class="page">
+    <div class="page-head"><h1>Controlling</h1>
+      <select id="ctrl-year" class="inline-select"></select>
     </div>
-    <div id="ai-message" class="msg"></div>
+    <div class="table-wrap">
+      <table id="tbl-controlling">
+        <thead><tr><th>Objekt</th><th>Miete/Monat</th><th>Miete/Jahr</th><th>Kosten/Jahr</th><th>Netto-Cashflow</th><th>Rendite</th><th>Auslastung</th><th>Miete €/m²</th><th>Kosten €/m²</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="hint">Rendite = (Jahresmiete − Kosten) ÷ Kaufpreis. Jahresmiete = aktive Monatsmieten × 12. Kosten und Mieteingänge beziehen sich auf das gewählte Jahr.</p>
+  </section>
 
-    <div id="ai-form" class="hidden">
-      <h3>Vorschlag der KI – bitte prüfen: Ist das so richtig?</h3>
+  <section id="page-objects" class="page">
+    <div class="page-head"><h1>Objekte &amp; Einheiten</h1>
+      <button class="btn primary" id="btn-show-prop-form">＋ Neues Objekt</button>
+      <button class="btn primary" id="btn-show-unit-form">＋ Neue Einheit</button>
+    </div>
+    <form id="form-property" class="form-panel hidden">
+      <h3>Neues Objekt anlegen</h3>
       <div class="grid">
-        <label>Ordner
-          <select id="f-folder"></select>
-        </label>
-        <label>Dokumenttyp
-          <input type="text" id="f-doc_type">
-        </label>
-        <label>Titel
-          <input type="text" id="f-title">
-        </label>
-        <label>Kreditor / Absender
-          <input type="text" id="f-creditor">
-        </label>
-        <label>Betrag (EUR)
-          <input type="number" step="0.01" id="f-amount">
-        </label>
-        <label>Datum
-          <input type="date" id="f-doc_date">
-        </label>
+        <label>Code (z. B. IM02)<input id="p-code" required></label>
+        <label>Name<input id="p-name" required></label>
+        <label>Straße / Nr.<input id="p-address"></label>
+        <label>Ort<input id="p-city"></label>
+        <label>Kaufdatum<input type="date" id="p-purchase_date"></label>
+        <label>Kaufpreis (EUR)<input type="number" step="0.01" id="p-purchase_price"></label>
       </div>
-      <details class="preview">
-        <summary>Erkannter Text (Vorschau)</summary>
-        <pre id="f-preview"></pre>
-      </details>
-      <div class="actions">
-        <button id="ai-approve" class="primary">✔ Einpflegen (alles korrekt)</button>
-        <button id="ai-reject" class="danger">✘ Verwerfen</button>
+      <div class="actions"><button type="submit" class="btn primary">Objekt speichern</button></div>
+    </form>
+    <form id="form-unit" class="form-panel hidden">
+      <h3>Neue Einheit anlegen</h3>
+      <div class="grid">
+        <label>Objekt<select id="u-property" required></select></label>
+        <label>Code<input id="u-code" required></label>
+        <label>Bezeichnung<input id="u-label" placeholder="Wohnung 2, Gewerbe EG ..." required></label>
+        <label>Fläche m²<input type="number" step="0.1" id="u-area"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Einheit speichern</button></div>
+    </form>
+    <div class="table-wrap">
+      <table id="tbl-properties">
+        <thead><tr><th>Code</th><th>Name</th><th>Adresse</th><th>Ort</th><th>Kaufdatum</th><th>Kaufpreis</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <h2 class="sub-head">Einheiten</h2>
+    <div class="table-wrap">
+      <table id="tbl-units">
+        <thead><tr><th>Code</th><th>Bezeichnung</th><th>Objekt</th><th>Fläche m²</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="page-tenants" class="page">
+    <div class="page-head"><h1>Mieter</h1>
+      <button class="btn primary" id="btn-show-tenant-form">＋ Neuer Mieter</button>
+    </div>
+    <form id="form-tenant" class="form-panel hidden">
+      <h3>Mieter anlegen</h3>
+      <div class="grid">
+        <label>Name<input id="t-name" required></label>
+        <label>E-Mail<input type="email" id="t-email"></label>
+        <label>Telefon<input id="t-phone"></label>
+        <label>IBAN<input id="t-iban"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Mieter speichern</button></div>
+    </form>
+    <div class="table-wrap">
+      <table id="tbl-tenants">
+        <thead><tr><th>Name</th><th>E-Mail</th><th>Telefon</th><th>IBAN</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="page-leases" class="page">
+    <div class="page-head"><h1>Verträge</h1>
+      <button class="btn primary" id="btn-show-lease-form">＋ Neuer Vertrag</button>
+      <button class="btn secondary" id="btn-show-payment-form">＋ Zahlung erfassen</button>
+    </div>
+    <form id="form-lease" class="form-panel hidden">
+      <h3>Mietvertrag anlegen</h3>
+      <div class="grid">
+        <label>Freie Einheit<select id="l-unit" required></select></label>
+        <label>Mieter<select id="l-tenant" required></select></label>
+        <label>Vertrags-Code<input id="l-code" required></label>
+        <label>Beginn<input type="date" id="l-start"></label>
+        <label>Ende (optional)<input type="date" id="l-end"></label>
+        <label>Kaltmiete (EUR)<input type="number" step="0.01" id="l-rent_net"></label>
+        <label>NK-Vorauszahlung (EUR)<input type="number" step="0.01" id="l-rent_nk"></label>
+        <label>Kaution (EUR)<input type="number" step="0.01" id="l-deposit"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Vertrag speichern</button></div>
+    </form>
+    <form id="form-payment" class="form-panel hidden">
+      <h3>Zahlung erfassen (Mieteingang)</h3>
+      <div class="grid">
+        <label>Vertrag<select id="pay-lease" required></select></label>
+        <label>Datum<input type="date" id="pay-date" required></label>
+        <label>Art<select id="pay-kind">
+          <option>Miete</option><option>Nebenkosten</option><option>Kaution</option><option>Sonstiges</option>
+        </select></label>
+        <label>Betrag (EUR)<input type="number" step="0.01" id="pay-amount" required></label>
+        <label>Status<select id="pay-status">
+          <option>gegangen</option><option>offen</option><option>ruecklaeufig</option>
+        </select></label>
+        <label>Notiz<input id="pay-note"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Zahlung speichern</button></div>
+    </form>
+    <div class="table-wrap">
+      <table id="tbl-leases">
+        <thead><tr><th>Code</th><th>Einheit</th><th>Mieter</th><th>Beginn</th><th>Ende</th><th>Kaltmiete</th><th>NK-VZ</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <h2 class="sub-head">Zahlungen</h2>
+    <div class="table-wrap">
+      <table id="tbl-payments">
+        <thead><tr><th>Datum</th><th>Vertrag</th><th>Mieter</th><th>Art</th><th>Betrag</th><th>Status</th><th>Notiz</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="page-tasks" class="page">
+    <div class="page-head"><h1>Aufgaben &amp; Fristen</h1></div>
+    <form id="form-task" class="form-panel">
+      <div class="grid">
+        <label>Aufgabe<input id="k-title" required placeholder="z. B. Nebenkostenabrechnung 2025 erstellen"></label>
+        <label>Fällig am<input type="date" id="k-due"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Aufgabe hinzufügen</button></div>
+    </form>
+    <ul id="task-list" class="task-list big"></ul>
+  </section>
+
+  <section id="page-ai" class="page">
+    <div class="page-head"><h1>KI-Eingang</h1></div>
+    <div class="card-panel">
+      <div id="ai-status" class="status-line">Prüfe Ollama-Status ...</div>
+      <div class="upload-row">
+        <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg">
+        <button id="ai-extract-btn" class="btn primary">Auslesen &amp; vorbefüllen</button>
+      </div>
+      <div id="ai-message" class="msg"></div>
+      <div id="ai-form" class="hidden">
+        <h3>Vorschlag der KI – Ist das so richtig?</h3>
+        <div class="grid">
+          <label>Ordner<select id="f-folder"></select></label>
+          <label>Dokumenttyp<input id="f-doc_type"></label>
+          <label>Titel<input id="f-title"></label>
+          <label>Kreditor / Absender<input id="f-creditor"></label>
+          <label>Betrag (EUR)<input type="number" step="0.01" id="f-amount"></label>
+          <label>Datum<input type="date" id="f-doc_date"></label>
+        </div>
+        <details class="preview"><summary>Erkannter Text (Vorschau)</summary><pre id="f-preview"></pre></details>
+        <div class="actions">
+          <button id="ai-approve" class="btn primary">✔ Einpflegen</button>
+          <button id="ai-book" class="btn green hidden">💶 Als Kosten verbuchen</button>
+          <button id="ai-reject" class="btn danger">✘ Verwerfen</button>
+        </div>
       </div>
     </div>
   </section>
 
-  <section id="tab-properties" class="tab">
-    <h2>Objekte</h2>
-    <table id="tbl-properties">
-      <thead><tr><th>Code</th><th>Name</th><th>Adresse</th><th>Stadt</th><th>Kaufdatum</th></tr></thead>
-      <tbody></tbody>
-    </table>
+  <section id="page-costs" class="page">
+    <div class="page-head"><h1>Kosten</h1>
+      <select id="cost-year" class="inline-select"></select>
+      <button class="btn primary" id="btn-show-cost-form">＋ Kosten erfassen</button>
+    </div>
+    <form id="form-cost" class="form-panel hidden">
+      <h3>Kosten / Rechnung erfassen</h3>
+      <div class="grid">
+        <label>Datum<input type="date" id="c-date" required></label>
+        <label>Kreditor<input id="c-creditor"></label>
+        <label>Betrag (EUR)<input type="number" step="0.01" id="c-amount" required></label>
+        <label>USt %<input type="number" step="0.1" id="c-vat" value="19"></label>
+        <label>Kategorie<select id="c-category">
+          <option>Nebenkosten</option><option>Instandhaltung</option><option>Verwaltung</option>
+          <option>Versicherung</option><option>Steuern &amp; Abgaben</option><option>Sonstiges</option>
+        </select></label>
+        <label>Objekt<select id="c-property" required></select></label>
+        <label>Einheit (optional)<select id="c-unit"></select></label>
+        <label>Notiz<input id="c-note"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Kosten speichern</button></div>
+    </form>
+    <div class="table-wrap">
+      <table id="tbl-costs">
+        <thead><tr><th>Datum</th><th>Kreditor</th><th>Kategorie</th><th>Objekt</th><th>Einheit</th><th>Betrag</th><th>Notiz</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="sum-line" id="costs-sum"></div>
   </section>
 
-  <section id="tab-units" class="tab">
-    <h2>Einheiten</h2>
-    <table id="tbl-units">
-      <thead><tr><th>Code</th><th>Bezeichnung</th><th>Objekt-ID</th><th>Fläche m²</th><th>Status</th></tr></thead>
-      <tbody></tbody>
-    </table>
+  <section id="page-nk" class="page">
+    <div class="page-head"><h1>Nebenkostenabrechnung</h1>
+      <input type="number" id="nk-year" class="inline-select" placeholder="Jahr" min="2000" max="2100">
+      <button class="btn primary" id="btn-nk-calc">Berechnen</button>
+    </div>
+    <p class="hint">Vorauszahlungen der Mieter (Zahlungen „Nebenkosten") gegen umlagefähige Kosten (Kategorie „Nebenkosten"). Objektkosten werden nach Wohnfläche verteilt, direkte Einheitskosten voll zugerechnet.</p>
+    <div class="table-wrap">
+      <table id="tbl-nk">
+        <thead><tr><th>Einheit</th><th>Objekt</th><th>m²</th><th>Vorauszahlung</th><th>Anteil Objektkosten</th><th>direkte Kosten</th><th>umlagefähig gesamt</th><th>Differenz (Mieter)</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="sum-line" id="nk-sum"></div>
   </section>
 
-  <section id="tab-tenants" class="tab">
-    <h2>Mieter</h2>
-    <table id="tbl-tenants">
-      <thead><tr><th>Name</th><th>E-Mail</th><th>Telefon</th><th>IBAN</th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </section>
-
-  <section id="tab-leases" class="tab">
-    <h2>Verträge</h2>
-    <table id="tbl-leases">
-      <thead><tr><th>Code</th><th>Einheit</th><th>Mieter</th><th>Beginn</th><th>Ende</th><th>Kaltmiete €</th><th>NK €</th><th>Status</th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </section>
-
-  <section id="tab-documents" class="tab">
-    <h2>Dokumente (Ordner 00–08)</h2>
-    <table id="tbl-documents">
-      <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>Kreditor</th><th>Betrag €</th><th>Datum</th><th>KI-Status</th></tr></thead>
-      <tbody></tbody>
-    </table>
+  <section id="page-documents" class="page">
+    <div class="page-head"><h1>Dokumente (Ordner 00–08)</h1></div>
+    <div class="table-wrap">
+      <table id="tbl-documents">
+        <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>Kreditor</th><th>Betrag</th><th>Datum</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </section>
 </main>
 

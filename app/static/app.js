@@ -1,25 +1,16 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const tabs = document.querySelectorAll("nav button");
-  const sections = document.querySelectorAll("main section.tab");
+  const navButtons = document.querySelectorAll(".sidebar nav button");
+  const pages = document.querySelectorAll("main section.page");
+  const $ = id => document.getElementById(id);
 
-  tabs.forEach(btn => {
-    btn.addEventListener("click", () => {
-      tabs.forEach(b => b.classList.remove("active"));
-      sections.forEach(s => s.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
-      loadTab(btn.dataset.tab);
-    });
-  });
+  const eur = v => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(v || 0);
+  const num = (v, digits = 1) => (v == null ? "–" : new Intl.NumberFormat("de-DE", { maximumFractionDigits: digits }).format(v));
 
   async function api(url, options) {
     const res = await fetch(url, options);
     if (!res.ok) {
       let detail = res.statusText;
-      try {
-        const err = await res.json();
-        detail = err.detail || detail;
-      } catch (e) {}
+      try { detail = (await res.json()).detail || detail; } catch (e) {}
       throw new Error(detail);
     }
     return res.json();
@@ -28,82 +19,410 @@ document.addEventListener("DOMContentLoaded", () => {
   function fill(tableId, rows, renderers) {
     const tbody = document.querySelector("#" + tableId + " tbody");
     tbody.innerHTML = "";
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = renderers.length;
+      td.className = "muted";
+      td.textContent = "Noch keine Einträge";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
     rows.forEach(r => {
       const tr = document.createElement("tr");
       renderers.forEach(render => {
         const td = document.createElement("td");
-        td.textContent = render(r);
+        const val = render(r);
+        if (val instanceof Node) td.appendChild(val);
+        else if (typeof val === "object" && val !== null && "text" in val && "cls" in val) {
+          const span = document.createElement("span");
+          span.className = "badge " + val.cls;
+          span.textContent = val.text;
+          td.appendChild(span);
+        }
+        else td.textContent = val;
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
     });
   }
 
-  const eur = v => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(v);
+  function badge(text, cls) { return { text, cls }; }
+  function statusBadge(s) {
+    if (["vermietet", "aktiv", "approved", "gegangen"].includes(s)) return badge(s, "green");
+    if (["frei", "draft", "offen"].includes(s)) return badge(s, "blue");
+    if (["ruecklaeufig", "rejected", "gekuendigt"].includes(s)) return badge(s, "red");
+    return badge(s, "gray");
+  }
 
-  async function loadTab(name) {
-    if (name === "dashboard") {
-      const d = await api("/api/dashboard");
-      const box = document.querySelector("#dash-cards");
-      box.innerHTML = "";
-      [
-        ["Objekte", d.properties],
-        ["Einheiten", d.units],
-        ["Einheiten vermietet", d.units_leased + " / " + d.units_total],
-        ["Aktive Verträge", d.active_leases],
-        ["Monatliche Miete", eur(d.monthly_rent)],
-        ["Dokumente (KI-Entwurf)", d.open_documents]
-      ].forEach(([label, value]) => {
-        const card = document.createElement("div");
-        card.className = "card";
-        card.innerHTML = "<h3></h3><p></p>";
-        card.querySelector("h3").textContent = label;
-        card.querySelector("p").textContent = value;
-        box.appendChild(card);
-      });
-    } else if (name === "ai") {
-      refreshAiStatus();
-    } else if (name === "properties") {
-      const rows = await api("/api/properties");
-      fill("tbl-properties", rows, [r => r.code, r => r.name, r => r.address, r => r.city, r => r.purchase_date]);
-    } else if (name === "units") {
-      const rows = await api("/api/units");
-      fill("tbl-units", rows, [r => r.code, r => r.label, r => r.property_id, r => r.area_m2, r => r.status]);
-    } else if (name === "tenants") {
-      const rows = await api("/api/tenants");
-      fill("tbl-tenants", rows, [r => r.name, r => r.email, r => r.phone, r => r.iban]);
-    } else if (name === "leases") {
-      const rows = await api("/api/leases");
-      fill("tbl-leases", rows, [r => r.code, r => r.unit_code, r => r.tenant_name, r => r.start_date, r => r.end_date, r => eur(r.rent_net), r => eur(r.rent_nk), r => r.status]);
-    } else if (name === "documents") {
-      const rows = await api("/api/documents");
-      fill("tbl-documents", rows, [r => r.folder, r => r.doc_type, r => r.title, r => r.creditor, r => r.amount == null ? "" : eur(r.amount), r => r.doc_date, r => r.ai_status]);
+  // ---------------------------------------------------------------- Navigation
+  navButtons.forEach(btn => btn.addEventListener("click", () => showPage(btn.dataset.page)));
+  document.querySelectorAll("[data-goto]").forEach(btn =>
+    btn.addEventListener("click", () => showPage(btn.dataset.goto))
+  );
+
+  function showPage(name) {
+    navButtons.forEach(b => b.classList.toggle("active", b.dataset.page === name));
+    pages.forEach(s => s.classList.toggle("active", s.id === "page-" + name));
+    loadPage(name);
+  }
+
+  async function loadPage(name) {
+    try {
+      if (name === "dashboard") await loadDashboard();
+      else if (name === "controlling") await loadControlling();
+      else if (name === "objects") await loadObjects();
+      else if (name === "tenants") await loadTenants();
+      else if (name === "leases") await loadLeases();
+      else if (name === "tasks") await loadTasks();
+      else if (name === "ai") await refreshAiStatus();
+      else if (name === "costs") await loadCosts();
+      else if (name === "nk") await calcNk();
+      else if (name === "documents") await loadDocuments();
+    } catch (e) { console.error(e); }
+  }
+
+  // ---------------------------------------------------------------- Dashboard
+  async function loadDashboard() {
+    const d = await api("/api/dashboard");
+    $("dash-year-label").textContent = "Jahr " + d.year;
+    $("dash-chart-year").textContent = d.year;
+    const box = $("dash-kpis");
+    box.innerHTML = "";
+    const net = d.payments_year - d.costs_year;
+    const occupancy = d.units_total ? Math.round(d.units_leased / d.units_total * 100) : 0;
+    [
+      ["Mieteingänge " + d.year, eur(d.payments_year), ""],
+      ["Kosten " + d.year, eur(d.costs_year), ""],
+      ["Netto-Cashflow", eur(net), net >= 0 ? "pos" : "neg"],
+      ["Auslastung", occupancy + " %", ""],
+      ["Aktive Verträge", d.active_leases, ""],
+      ["Monatliche Miete (Soll)", eur(d.monthly_rent), ""],
+      ["Objekte / Einheiten", d.properties + " / " + d.units, ""],
+      ["KI-Entwürfe offen", d.open_documents, ""]
+    ].forEach(([label, value, cls]) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = "<h3></h3><p class='" + cls + "'></p>";
+      card.querySelector("h3").textContent = label;
+      card.querySelector("p").textContent = value;
+      box.appendChild(card);
+    });
+
+    renderCashflowChart(d.chart);
+
+    const ul = $("dash-tasks");
+    ul.innerHTML = "";
+    (d.tasks || []).forEach(t => {
+      const li = document.createElement("li");
+      li.innerHTML = "<span class='title'></span><span class='due'></span>";
+      li.querySelector(".title").textContent = t.title;
+      li.querySelector(".due").textContent = t.due_date ? "fällig " + t.due_date : "";
+      ul.appendChild(li);
+    });
+    if (!(d.tasks || []).length) ul.innerHTML = "<li><span class='muted'>Keine offenen Aufgaben</span></li>";
+  }
+
+  function renderCashflowChart(chart) {
+    const W = 640, H = 240, P = 34;
+    const max = Math.max(1, ...chart.map(c => Math.max(c.payments, c.costs)));
+    const bw = (W - 2 * P) / 12;
+    let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+    for (let g = 0; g <= 4; g++) {
+      const y = H - P - g * (H - 2 * P) / 4;
+      svg += `<line x1="${P}" y1="${y}" x2="${W - P}" y2="${y}" stroke="#e3e8ee"/>`;
+      svg += `<text x="${P - 6}" y="${y + 4}" font-size="10" fill="#5a6b7b" text-anchor="end">${Math.round(max * g / 4)}</text>`;
+    }
+    chart.forEach((c, i) => {
+      const x = P + i * bw;
+      const ph = (H - 2 * P) * (c.payments / max);
+      const ch = (H - 2 * P) * (c.costs / max);
+      svg += `<rect x="${x + bw * 0.12}" y="${H - P - ph}" width="${bw * 0.34}" height="${ph}" rx="3" fill="#2e7d32"><title>Mieteingänge: ${eur(c.payments)}</title></rect>`;
+      svg += `<rect x="${x + bw * 0.54}" y="${H - P - ch}" width="${bw * 0.34}" height="${ch}" rx="3" fill="#b3261e"><title>Kosten: ${eur(c.costs)}</title></rect>`;
+      svg += `<text x="${x + bw / 2}" y="${H - 12}" font-size="10" fill="#5a6b7b" text-anchor="middle">${"JFMAMJJASOND"[i]}</text>`;
+    });
+    svg += "</svg>";
+    $("dash-chart").innerHTML = svg;
+  }
+
+  // ---------------------------------------------------------------- Controlling
+  const currentYear = new Date().getFullYear();
+  function fillYearSelect(sel, withAll) {
+    sel.innerHTML = "";
+    for (let y = currentYear + 1; y >= currentYear - 6; y--) {
+      const o = document.createElement("option");
+      o.value = y; o.textContent = y;
+      sel.appendChild(o);
+    }
+    if (withAll) {
+      const o = document.createElement("option");
+      o.value = ""; o.textContent = "Alle Jahre";
+      sel.prepend(o);
     }
   }
+  fillYearSelect($("ctrl-year"));
+  fillYearSelect($("cost-year"), true);
+
+  async function loadControlling() {
+    const data = await api("/api/controlling?year=" + $("ctrl-year").value);
+    fill("tbl-controlling", data.properties, [
+      r => r.code + " · " + r.name,
+      r => eur(r.monthly_rent),
+      r => eur(r.annual_rent),
+      r => eur(r.costs_year),
+      r => ({ text: eur(r.net_cashflow), cls: r.net_cashflow >= 0 ? "pos" : "neg" }),
+      r => r.yield_percent == null ? "–" : num(r.yield_percent, 2) + " %",
+      r => r.occupancy_percent == null ? "–" : num(r.occupancy_percent, 0) + " %",
+      r => r.rent_per_m2 == null ? "–" : eur(r.rent_per_m2),
+      r => r.costs_per_m2 == null ? "–" : eur(r.costs_per_m2)
+    ]);
+  }
+  $("ctrl-year").addEventListener("change", loadControlling);
+
+  // ---------------------------------------------------------------- Objekte & Einheiten
+  let cachedProperties = [], cachedUnits = [];
+
+  async function loadObjects() {
+    cachedProperties = await api("/api/properties");
+    cachedUnits = await api("/api/units");
+    fill("tbl-properties", cachedProperties, [
+      r => r.code, r => r.name, r => r.address || "–", r => r.city || "–",
+      r => r.purchase_date || "–", r => r.purchase_price == null ? "–" : eur(r.purchase_price)
+    ]);
+    const propById = Object.fromEntries(cachedProperties.map(p => [p.id, p]));
+    fill("tbl-units", cachedUnits, [
+      r => r.code, r => r.label,
+      r => (propById[r.property_id] || {}).code || r.property_id,
+      r => r.area_m2 == null ? "–" : num(r.area_m2),
+      r => statusBadge(r.status)
+    ]);
+  }
+
+  $("btn-show-prop-form").addEventListener("click", () => {
+    $("form-property").classList.toggle("hidden");
+    if (!$("form-property").classList.contains("hidden") && cachedProperties.length) {
+      const last = cachedProperties[cachedProperties.length - 1].code;
+      const n = parseInt(last.replace(/\D/g, ""), 10) + 1;
+      $("p-code").value = "IM" + String(n).padStart(2, "0");
+    }
+  });
+
+  $("btn-show-unit-form").addEventListener("click", async () => {
+    $("form-unit").classList.toggle("hidden");
+    if ($("form-unit").classList.contains("hidden")) return;
+    const sel = $("u-property");
+    sel.innerHTML = "";
+    cachedProperties.forEach(p => {
+      const o = document.createElement("option");
+      o.value = p.id; o.textContent = p.code + " · " + p.name;
+      sel.appendChild(o);
+    });
+    if (cachedProperties.length) await suggestUnitCode();
+  });
+  $("u-property").addEventListener("change", suggestUnitCode);
+
+  async function suggestUnitCode() {
+    if (!$("u-property").value) return;
+    const nc = await api("/api/next-codes?property_id=" + $("u-property").value);
+    $("u-code").value = nc.unit;
+  }
+
+  $("form-property").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/properties", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: $("p-code").value, name: $("p-name").value,
+          address: $("p-address").value || null, city: $("p-city").value || null,
+          purchase_date: $("p-purchase_date").value || null,
+          purchase_price: $("p-purchase_price").value === "" ? null : parseFloat($("p-purchase_price").value)
+        })
+      });
+      $("form-property").classList.add("hidden");
+      $("form-property").reset();
+      await loadObjects();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
+
+  $("form-unit").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/units", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          property_id: parseInt($("u-property").value, 10),
+          code: $("u-code").value, label: $("u-label").value,
+          area_m2: $("u-area").value === "" ? null : parseFloat($("u-area").value)
+        })
+      });
+      $("form-unit").classList.add("hidden");
+      $("form-unit").reset();
+      await loadObjects();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
+
+  // ---------------------------------------------------------------- Mieter
+  async function loadTenants() {
+    const rows = await api("/api/tenants");
+    fill("tbl-tenants", rows, [r => r.name, r => r.email || "–", r => r.phone || "–", r => r.iban || "–"]);
+  }
+  $("btn-show-tenant-form").addEventListener("click", () => $("form-tenant").classList.toggle("hidden"));
+  $("form-tenant").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/tenants", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: $("t-name").value, email: $("t-email").value || null,
+          phone: $("t-phone").value || null, iban: $("t-iban").value || null
+        })
+      });
+      $("form-tenant").classList.add("hidden");
+      $("form-tenant").reset();
+      await loadTenants();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
+
+  // ---------------------------------------------------------------- Verträge & Zahlungen
+  async function loadLeases() {
+    const leases = await api("/api/leases");
+    fill("tbl-leases", leases, [
+      r => r.code, r => r.unit_code, r => r.tenant_name,
+      r => r.start_date || "–", r => r.end_date || "–",
+      r => eur(r.rent_net), r => eur(r.rent_nk), r => statusBadge(r.status)
+    ]);
+    const payments = await api("/api/payments");
+    fill("tbl-payments", payments, [
+      r => r.date, r => r.lease_code, r => r.tenant_name, r => r.kind,
+      r => eur(r.amount), r => statusBadge(r.status), r => r.note || ""
+    ]);
+  }
+
+  $("btn-show-lease-form").addEventListener("click", async () => {
+    $("form-lease").classList.toggle("hidden");
+    if ($("form-lease").classList.contains("hidden")) return;
+    const units = await api("/api/units");
+    const tenants = await api("/api/tenants");
+    const free = units.filter(u => u.status === "frei");
+    const selU = $("l-unit"), selT = $("l-tenant");
+    selU.innerHTML = ""; selT.innerHTML = "";
+    if (!free.length) { const o = document.createElement("option"); o.textContent = "Keine freien Einheiten"; selU.appendChild(o); }
+    free.forEach(u => { const o = document.createElement("option"); o.value = u.id; o.textContent = u.code + " · " + u.label; selU.appendChild(o); });
+    if (!tenants.length) { const o = document.createElement("option"); o.textContent = "Bitte zuerst Mieter anlegen"; selT.appendChild(o); }
+    tenants.forEach(t => { const o = document.createElement("option"); o.value = t.id; o.textContent = t.name; selT.appendChild(o); });
+    if (free.length) {
+      const nc = await api("/api/next-codes?property_id=" + free[0].property_id);
+      $("l-code").value = nc.lease;
+    }
+  });
+  $("l-unit").addEventListener("change", async () => {
+    const units = await api("/api/units");
+    const u = units.find(x => x.id === parseInt($("l-unit").value, 10));
+    if (u) {
+      const nc = await api("/api/next-codes?property_id=" + u.property_id);
+      $("l-code").value = nc.lease;
+    }
+  });
+  $("form-lease").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/leases", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          unit_id: parseInt($("l-unit").value, 10),
+          tenant_id: parseInt($("l-tenant").value, 10),
+          code: $("l-code").value,
+          start_date: $("l-start").value || null,
+          end_date: $("l-end").value || null,
+          rent_net: $("l-rent_net").value === "" ? null : parseFloat($("l-rent_net").value),
+          rent_nk: $("l-rent_nk").value === "" ? null : parseFloat($("l-rent_nk").value),
+          deposit: $("l-deposit").value === "" ? null : parseFloat($("l-deposit").value)
+        })
+      });
+      $("form-lease").classList.add("hidden");
+      $("form-lease").reset();
+      await loadLeases();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
+
+  $("btn-show-payment-form").addEventListener("click", async () => {
+    $("form-payment").classList.toggle("hidden");
+    if ($("form-payment").classList.contains("hidden")) return;
+    const leases = await api("/api/leases");
+    const sel = $("pay-lease");
+    sel.innerHTML = "";
+    leases.filter(l => l.status === "aktiv").forEach(l => {
+      const o = document.createElement("option");
+      o.value = l.id; o.textContent = l.code + " · " + l.tenant_name;
+      sel.appendChild(o);
+    });
+    $("pay-date").value = new Date().toISOString().slice(0, 10);
+  });
+  $("form-payment").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/payments", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lease_id: parseInt($("pay-lease").value, 10),
+          date: $("pay-date").value,
+          kind: $("pay-kind").value,
+          amount: parseFloat($("pay-amount").value),
+          status: $("pay-status").value,
+          note: $("pay-note").value || null
+        })
+      });
+      $("form-payment").classList.add("hidden");
+      $("form-payment").reset();
+      await loadLeases();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
+
+  // ---------------------------------------------------------------- Aufgaben
+  async function loadTasks() {
+    const rows = await api("/api/tasks");
+    const ul = $("task-list");
+    ul.innerHTML = "";
+    if (!rows.length) { ul.innerHTML = "<li><span class='muted'>Keine Aufgaben – alles erledigt.</span></li>"; return; }
+    rows.forEach(t => {
+      const li = document.createElement("li");
+      if (t.done) li.classList.add("done");
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = !!t.done;
+      cb.addEventListener("change", async () => { await api("/api/tasks/" + t.id + "/toggle", { method: "PATCH" }); await loadTasks(); });
+      const title = document.createElement("span"); title.className = "title"; title.textContent = t.title;
+      const due = document.createElement("span"); due.className = "due"; due.textContent = t.due_date ? "fällig " + t.due_date : "";
+      const del = document.createElement("button"); del.className = "del"; del.textContent = "🗑";
+      del.addEventListener("click", async () => { await api("/api/tasks/" + t.id, { method: "DELETE" }); await loadTasks(); });
+      li.append(cb, title, due, del);
+      ul.appendChild(li);
+    });
+  }
+  $("form-task").addEventListener("submit", async e => {
+    e.preventDefault();
+    await api("/api/tasks", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: $("k-title").value, due_date: $("k-due").value || null })
+    });
+    $("k-title").value = ""; $("k-due").value = "";
+    await loadTasks();
+  });
 
   // ---------------------------------------------------------------- KI-Eingang
   const FOLDERS = [
-    ["00", "00 – Buchhaltung (Dashboard)"],
-    ["01", "01 – Urkunden"],
-    ["02", "02 – Objektdokumentation"],
-    ["03", "03 – Mietunterlagen, Vorlagen & Formulare"],
-    ["04", "04 – Ausschreibungen"],
-    ["05", "05 – Mietverhältnisse / Mietakten"],
-    ["06", "06 – Rechnungen"],
-    ["07", "07 – Versicherungen"],
-    ["08", "08 – Investmentdepot"]
+    ["00", "00 – Buchhaltung"], ["01", "01 – Urkunden"], ["02", "02 – Objektdokumentation"],
+    ["03", "03 – Vorlagen & Formulare"], ["04", "04 – Ausschreibungen"], ["05", "05 – Mietverhältnisse"],
+    ["06", "06 – Rechnungen"], ["07", "07 – Versicherungen"], ["08", "08 – Investmentdepot"]
   ];
-
-  const folderSelect = document.getElementById("f-folder");
+  const folderSelect = $("f-folder");
   FOLDERS.forEach(([code, label]) => {
-    const opt = document.createElement("option");
-    opt.value = code;
-    opt.textContent = label;
-    folderSelect.appendChild(opt);
+    const o = document.createElement("option"); o.value = code; o.textContent = label;
+    folderSelect.appendChild(o);
   });
 
-  const aiMessage = document.getElementById("ai-message");
-  const aiForm = document.getElementById("ai-form");
+  const aiMessage = $("ai-message");
   let currentDocId = null;
 
   function setMsg(text, isError) {
@@ -112,90 +431,175 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function refreshAiStatus() {
-    const el = document.getElementById("ai-status");
+    const el = $("ai-status");
     el.textContent = "Prüfe Ollama-Status ...";
     try {
       const s = await api("/api/ai/status");
       const v = s.ollama_version ? " – Ollama v" + s.ollama_version : "";
-      if (!s.ollama_running) {
-        el.textContent = "❌ Ollama läuft nicht" + v + ". Ollama starten (Startmenü) und Modell laden: ollama pull " + s.model;
-      } else if (!s.model_available) {
-        el.textContent = "⚠ Ollama läuft" + v + ", aber Modell fehlt. In der Eingabeaufforderung ausführen: ollama pull " + s.model;
-      } else {
-        el.textContent = "✅ Ollama bereit" + v + " (Modell: " + s.model + ") – alles läuft lokal auf diesem Rechner.";
-      }
-    } catch (e) {
-      el.textContent = "Status konnte nicht geprüft werden: " + e.message;
-    }
+      if (!s.ollama_running) el.textContent = "❌ Ollama läuft nicht" + v + ". Ollama starten und ggf.: ollama pull llama3.2:3b";
+      else if (!s.model_available) el.textContent = "⚠ Ollama läuft" + v + ", aber Modell fehlt. Ausführen: ollama pull llama3.2:3b";
+      else el.textContent = "✅ Ollama bereit" + v + " – alles läuft lokal auf diesem Rechner.";
+    } catch (e) { el.textContent = "Status konnte nicht geprüft werden: " + e.message; }
   }
 
-  document.getElementById("ai-extract-btn").addEventListener("click", async () => {
-    const input = document.getElementById("ai-file");
-    setMsg("");
-    aiForm.classList.add("hidden");
-    if (!input.files.length) {
-      setMsg("Bitte zuerst eine Datei auswählen.", true);
-      return;
-    }
-    const btn = document.getElementById("ai-extract-btn");
+  $("ai-extract-btn").addEventListener("click", async () => {
+    const input = $("ai-file");
+    setMsg(""); $("ai-form").classList.add("hidden");
+    if (!input.files.length) { setMsg("Bitte zuerst eine Datei auswählen.", true); return; }
+    const btn = $("ai-extract-btn");
     btn.disabled = true;
-    btn.textContent = "KI liest aus ... (beim ersten Mal kann es einige Minuten dauern)";
+    btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
     try {
       const fd = new FormData();
       fd.append("file", input.files[0]);
       const p = await api("/api/ai/extract", { method: "POST", body: fd });
       currentDocId = p.id;
       folderSelect.value = p.folder;
-      document.getElementById("f-doc_type").value = p.doc_type || "";
-      document.getElementById("f-title").value = p.title || "";
-      document.getElementById("f-creditor").value = p.creditor || "";
-      document.getElementById("f-amount").value = p.amount == null ? "" : p.amount;
-      document.getElementById("f-doc_date").value = p.doc_date || "";
-      document.getElementById("f-preview").textContent = p.preview || "";
-      aiForm.classList.remove("hidden");
-      setMsg("Vorschlag bereit. Bitte prüfen und unten bestätigen.");
-    } catch (e) {
-      setMsg("Fehler: " + e.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Auslesen & vorbefüllen";
-    }
+      $("f-doc_type").value = p.doc_type || "";
+      $("f-title").value = p.title || "";
+      $("f-creditor").value = p.creditor || "";
+      $("f-amount").value = p.amount == null ? "" : p.amount;
+      $("f-doc_date").value = p.doc_date || "";
+      $("f-preview").textContent = p.preview || "";
+      $("ai-form").classList.remove("hidden");
+      $("ai-book").classList.add("hidden");
+      setMsg("Vorschlag bereit. Bitte prüfen – Felder korrigieren, dann bestätigen.");
+    } catch (e) { setMsg("Fehler: " + e.message, true); }
+    finally { btn.disabled = false; btn.textContent = "Auslesen & vorbefüllen"; }
   });
 
-  document.getElementById("ai-approve").addEventListener("click", async () => {
+  $("ai-approve").addEventListener("click", async () => {
     if (!currentDocId) return;
     try {
       await api("/api/documents/" + currentDocId + "/approve", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           folder: folderSelect.value,
-          doc_type: document.getElementById("f-doc_type").value,
-          title: document.getElementById("f-title").value,
-          creditor: document.getElementById("f-creditor").value || null,
-          amount: document.getElementById("f-amount").value === "" ? null : parseFloat(document.getElementById("f-amount").value),
-          doc_date: document.getElementById("f-doc_date").value || null
+          doc_type: $("f-doc_type").value,
+          title: $("f-title").value,
+          creditor: $("f-creditor").value || null,
+          amount: $("f-amount").value === "" ? null : parseFloat($("f-amount").value),
+          doc_date: $("f-doc_date").value || null
         })
       });
-      setMsg("✔ Dokument wurde eingepflegt.");
-      aiForm.classList.add("hidden");
-      document.getElementById("ai-file").value = "";
-    } catch (e) {
-      setMsg("Fehler beim Einpflegen: " + e.message, true);
-    }
+      if (folderSelect.value === "06") $("ai-book").classList.remove("hidden");
+      setMsg("✔ Dokument wurde eingepflegt." + (folderSelect.value === "06" ? " Tipp: Als Kosten verbuchen (grüner Button)." : ""));
+    } catch (e) { setMsg("Fehler beim Einpflegen: " + e.message, true); }
   });
 
-  document.getElementById("ai-reject").addEventListener("click", async () => {
+  $("ai-book").addEventListener("click", async () => {
+    if (!currentDocId) return;
+    try {
+      const props = await api("/api/properties");
+      const propId = props.length ? props[0].id : null;
+      await api("/api/documents/" + currentDocId + "/book-as-cost", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ property_id: propId })
+      });
+      setMsg("✔ Rechnung wurde als Kosten (Kategorie Nebenkosten) verbucht – zu sehen im Reiter Kosten.");
+      $("ai-book").classList.add("hidden");
+      $("ai-file").value = "";
+    } catch (e) { setMsg("Fehler beim Verbuchen: " + e.message, true); }
+  });
+
+  $("ai-reject").addEventListener("click", async () => {
     if (!currentDocId) return;
     try {
       await api("/api/documents/" + currentDocId + "/reject", { method: "PATCH" });
       setMsg("Dokument wurde verworfen.");
-      aiForm.classList.add("hidden");
-      document.getElementById("ai-file").value = "";
-    } catch (e) {
-      setMsg("Fehler beim Verwerfen: " + e.message, true);
-    }
+      $("ai-form").classList.add("hidden");
+      $("ai-file").value = "";
+    } catch (e) { setMsg("Fehler beim Verwerfen: " + e.message, true); }
   });
 
-  loadTab("dashboard");
+  // ---------------------------------------------------------------- Kosten
+  async function loadCosts() {
+    const y = $("cost-year").value;
+    const rows = await api("/api/costs" + (y ? "?year=" + y : ""));
+    fill("tbl-costs", rows, [
+      r => r.date, r => r.creditor || "–", r => r.category,
+      r => r.property_code, r => r.unit_code || "verteilt",
+      r => eur(r.amount), r => r.note || ""
+    ]);
+    const tbody = document.querySelector("#tbl-costs tbody");
+    rows.forEach((r, i) => {
+      const tr = tbody.children[i];
+      if (!tr) return;
+      const td = document.createElement("td");
+      const del = document.createElement("button");
+      del.className = "del"; del.textContent = "🗑";
+      del.addEventListener("click", async () => {
+        if (!confirm("Kosten-Eintrag löschen?")) return;
+        await api("/api/costs/" + r.id, { method: "DELETE" });
+        await loadCosts();
+      });
+      td.appendChild(del);
+      tr.appendChild(td);
+    });
+    const sum = rows.reduce((a, r) => a + (r.amount || 0), 0);
+    $("costs-sum").textContent = "Summe: " + eur(sum);
+  }
+  $("cost-year").addEventListener("change", loadCosts);
+  $("btn-show-cost-form").addEventListener("click", async () => {
+    $("form-cost").classList.toggle("hidden");
+    if ($("form-cost").classList.contains("hidden")) return;
+    const props = await api("/api/properties");
+    const units = await api("/api/units");
+    const selP = $("c-property"), selU = $("c-unit");
+    selP.innerHTML = ""; selU.innerHTML = "<option value=''>– auf alle Einheiten verteilen –</option>";
+    props.forEach(p => { const o = document.createElement("option"); o.value = p.id; o.textContent = p.code + " · " + p.name; selP.appendChild(o); });
+    units.forEach(u => { const o = document.createElement("option"); o.value = u.id; o.textContent = u.code + " · " + u.label; selU.appendChild(o); });
+    $("c-date").value = new Date().toISOString().slice(0, 10);
+  });
+  $("form-cost").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/costs", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: $("c-date").value,
+          creditor: $("c-creditor").value || null,
+          amount: parseFloat($("c-amount").value),
+          vat_rate: parseFloat($("c-vat").value || "19"),
+          category: $("c-category").value,
+          property_id: parseInt($("c-property").value, 10),
+          unit_id: $("c-unit").value ? parseInt($("c-unit").value, 10) : null,
+          note: $("c-note").value || null
+        })
+      });
+      $("form-cost").classList.add("hidden");
+      $("form-cost").reset();
+      await loadCosts();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
+
+  // ---------------------------------------------------------------- Nebenkosten
+  $("nk-year").value = currentYear - 1;
+  async function calcNk() {
+    const y = $("nk-year").value;
+    if (!y) return;
+    const data = await api("/api/nk/" + y);
+    fill("tbl-nk", data.units, [
+      r => r.code + " · " + r.label, r => r.property_code,
+      r => num(r.area_m2), r => eur(r.prepaid),
+      r => eur(r.share), r => eur(r.direct), r => eur(r.allocated),
+      r => ({ text: eur(r.diff), cls: r.diff >= 0 ? "pos" : "neg" })
+    ]);
+    const totalPre = data.units.reduce((a, u) => a + u.prepaid, 0);
+    const totalAlloc = data.units.reduce((a, u) => a + u.allocated, 0);
+    $("nk-sum").textContent = "Gesamt: Vorauszahlungen " + eur(totalPre) + " · umlagefähig " + eur(totalAlloc) + " · Differenz " + eur(totalPre - totalAlloc);
+  }
+  $("btn-nk-calc").addEventListener("click", calcNk);
+
+  // ---------------------------------------------------------------- Dokumente
+  async function loadDocuments() {
+    const rows = await api("/api/documents");
+    fill("tbl-documents", rows, [
+      r => r.folder, r => r.doc_type || "–", r => r.title,
+      r => r.creditor || "–", r => r.amount == null ? "–" : eur(r.amount),
+      r => r.doc_date || "–", r => statusBadge(r.ai_status)
+    ]);
+  }
+
+  showPage("dashboard");
 });

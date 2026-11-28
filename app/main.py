@@ -1,7 +1,12 @@
-"""Immobilien-Manager – lokales Backend (Etappe 1 + 2).
+"""Immobilien-Manager – lokales Backend.
 
 Alles laeuft auf dem eigenen Rechner: SQLite-Datenbank und lokale KI
 (Ollama unter 127.0.0.1). Keine Cloud, keine Datenuebertragung nach draussen.
+
+Ordner-Logik der Belegkategorien:
+  00 Buchhaltung   01 Urkunden   02 Objektdokumentation
+  03 Vorlagen      04 Ausschreibungen   05 Mietverhaeltnisse
+  06 Rechnungen    07 Versicherungen    08 Investmentdepot
 """
 import json
 import re
@@ -23,7 +28,7 @@ INBOX_DIR = Path(__file__).resolve().parent.parent / "data" / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-app = FastAPI(title="Immobilien-Manager", version="0.2.0")
+app = FastAPI(title="Immobilien-Manager", version="0.3.0")
 
 
 @app.on_event("startup")
@@ -39,21 +44,21 @@ def to_dicts(rows):
 
 FOLDER_CODES = {code: label for code, label in CATEGORIES}
 
+COST_CATEGORIES = [
+    "Nebenkosten",
+    "Instandhaltung",
+    "Verwaltung",
+    "Versicherung",
+    "Steuern & Abgaben",
+    "Sonstiges",
+]
+
 
 # ---------------------------------------------------------------- KI / Ollama
 def ollama_running() -> bool:
     try:
         httpx.get(OLLAMA_URL + "/api/tags", timeout=3)
         return True
-    except Exception:
-        return False
-
-
-def ollama_model_available() -> bool:
-    try:
-        resp = httpx.get(OLLAMA_URL + "/api/tags", timeout=3)
-        installed = {m.get("name", "").split(":")[0] for m in resp.json().get("models", [])}
-        return any(m.split(":")[0] in installed for m in OLLAMA_MODELS)
     except Exception:
         return False
 
@@ -66,6 +71,15 @@ def ollama_version() -> str | None:
         return None
 
 
+def ollama_model_available() -> bool:
+    try:
+        resp = httpx.get(OLLAMA_URL + "/api/tags", timeout=3)
+        installed = {m.get("name", "").split(":")[0] for m in resp.json().get("models", [])}
+        return any(m.split(":")[0] in installed for m in OLLAMA_MODELS)
+    except Exception:
+        return False
+
+
 @app.get("/api/ai/status")
 def ai_status():
     running = ollama_running()
@@ -73,6 +87,7 @@ def ai_status():
         "ollama_running": running,
         "model_available": ollama_model_available() if running else False,
         "model": OLLAMA_MODELS[0],
+        "fallback_model": OLLAMA_MODELS[1],
         "ollama_version": ollama_version(),
     }
 
@@ -161,7 +176,7 @@ async def ai_extract(file: UploadFile = File(...)):
         raise HTTPException(
             503,
             "Ollama laeuft nicht. Bitte Ollama starten (Startmenue -> Ollama) "
-            "und das Modell laden: ollama pull llama3.1:8b",
+            "und das Modell laden: ollama pull llama3.2:3b",
         )
 
     suffix = Path(file.filename or "datei").suffix.lower() or ".pdf"
@@ -305,9 +320,44 @@ def reject_document(doc_id: int):
         conn.close()
 
 
+@app.post("/api/documents/{doc_id}/book-as-cost")
+def book_document_as_cost(doc_id: int, body: dict):
+    """Verbuucht ein freigegebenes Dokument (z. B. Rechnung) als Kosten-Eintrag."""
+    conn = get_connection()
+    try:
+        doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if doc is None:
+            raise HTTPException(404, "Dokument nicht gefunden")
+        if doc["ai_status"] != "approved":
+            raise HTTPException(400, "Dokument ist noch nicht freigegeben")
+        property_id = body.get("property_id")
+        if not property_id:
+            property_id = conn.execute("SELECT id FROM properties ORDER BY id LIMIT 1").fetchone()["id"]
+        cur = conn.execute(
+            "INSERT INTO costs (date, creditor, amount, vat_rate, category, property_id, "
+            "unit_id, document_id, note) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                doc["doc_date"] or datetime.now().strftime("%Y-%m-%d"),
+                doc["creditor"],
+                doc["amount"] or 0.0,
+                19.0,
+                "Nebenkosten" if doc["folder"] == "06" else COST_CATEGORIES[-1],
+                property_id,
+                body.get("unit_id"),
+                doc_id,
+                doc["title"],
+            ),
+        )
+        conn.commit()
+        return {"id": cur.lastrowid}
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------- Dashboard
 @app.get("/api/dashboard")
-def dashboard():
+def dashboard(year: str | None = None):
+    y = year or datetime.now().strftime("%Y")
     conn = get_connection()
     try:
         props = conn.execute("SELECT COUNT(*) c FROM properties").fetchone()["c"]
@@ -322,17 +372,46 @@ def dashboard():
             "SELECT COALESCE(SUM(rent_net + COALESCE(rent_nk,0)),0) s "
             "FROM leases WHERE status='aktiv'"
         ).fetchone()["s"]
+        costs_year = conn.execute(
+            "SELECT COALESCE(SUM(amount),0) s FROM costs WHERE substr(date,1,4)=?", (y,)
+        ).fetchone()["s"]
+        payments_year = conn.execute(
+            "SELECT COALESCE(SUM(amount),0) s FROM payments WHERE substr(date,1,4)=? "
+            "AND status != 'ruecklaeufig'", (y,)
+        ).fetchone()["s"]
         open_docs = conn.execute(
             "SELECT COUNT(*) c FROM documents WHERE ai_status='draft'"
         ).fetchone()["c"]
+        tasks = to_dicts(conn.execute(
+            "SELECT id, title, due_date FROM tasks WHERE done=0 "
+            "ORDER BY due_date IS NULL, due_date LIMIT 6"
+        ).fetchall())
+
+        chart = {m: {"payments": 0.0, "costs": 0.0} for m in range(1, 13)}
+        for row in conn.execute(
+            "SELECT CAST(substr(date,6,2) AS INT) m, COALESCE(SUM(amount),0) s FROM payments "
+            "WHERE substr(date,1,4)=? AND status != 'ruecklaeufig' GROUP BY m", (y,)
+        ).fetchall():
+            chart[row["m"]]["payments"] = row["s"]
+        for row in conn.execute(
+            "SELECT CAST(substr(date,6,2) AS INT) m, COALESCE(SUM(amount),0) s FROM costs "
+            "WHERE substr(date,1,4)=? GROUP BY m", (y,)
+        ).fetchall():
+            chart[row["m"]]["costs"] = row["s"]
+
         return {
+            "year": y,
             "properties": props,
             "units": units,
             "units_total": units,
             "units_leased": leased,
             "active_leases": active_leases,
             "monthly_rent": monthly,
+            "costs_year": costs_year,
+            "payments_year": payments_year,
             "open_documents": open_docs,
+            "tasks": tasks,
+            "chart": [{"month": m, **chart[m]} for m in range(1, 13)],
         }
     finally:
         conn.close()
@@ -419,6 +498,41 @@ def create_unit(u: dict):
         conn.close()
 
 
+@app.get("/api/next-codes")
+def next_codes(property_id: int):
+    """Naechste freie Codes fuer Einheit und Mietverhaeltnis der Immobilie."""
+    conn = get_connection()
+    try:
+        prop = conn.execute("SELECT code FROM properties WHERE id=?", (property_id,)).fetchone()
+        if prop is None:
+            raise HTTPException(404, "Objekt nicht gefunden")
+        code = prop["code"]
+        unit_rows = conn.execute(
+            "SELECT code FROM units WHERE property_id=?", (property_id,)
+        ).fetchall()
+        lease_rows = conn.execute(
+            "SELECT l.code FROM leases l JOIN units u ON u.id=l.unit_id WHERE u.property_id=?",
+            (property_id,),
+        ).fetchall()
+
+        def next_number(codes, prefix):
+            nums = []
+            for c in codes:
+                m = re.match(rf"^{re.escape(code)}-{prefix}(\d+)$", c["code"] or "")
+                if m:
+                    nums.append(int(m.group(1)))
+            return (max(nums) + 1) if nums else 1
+
+        n_unit = next_number(unit_rows, "WE")
+        n_lease = next_number(lease_rows, "MV")
+        return {
+            "unit": f"{code}-WE{n_unit:02d}",
+            "lease": f"{code}-MV{n_lease:02d}",
+        }
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------- Mieter
 @app.get("/api/tenants")
 def list_tenants():
@@ -463,7 +577,7 @@ def list_leases():
     try:
         rows = conn.execute(
             "SELECT l.id, l.code, l.start_date, l.end_date, l.rent_net, l.rent_nk, "
-            "l.status, u.code AS unit_code, t.name AS tenant_name "
+            "l.deposit, l.status, u.code AS unit_code, t.name AS tenant_name "
             "FROM leases l "
             "JOIN units u ON u.id = l.unit_id "
             "JOIN tenants t ON t.id = l.tenant_id "
@@ -504,11 +618,290 @@ def create_lease(l: LeaseIn):
                 "aktiv",
             ),
         )
+        conn.execute("UPDATE units SET status='vermietet' WHERE id=?", (l.unit_id,))
         conn.commit()
         return {"id": cur.lastrowid}
     except Exception as exc:
         conn.rollback()
         raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Zahlungen
+@app.get("/api/payments")
+def list_payments():
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT p.id, p.date, p.kind, p.amount, p.status, p.note, "
+            "l.code AS lease_code, t.name AS tenant_name "
+            "FROM payments p "
+            "JOIN leases l ON l.id = p.lease_id "
+            "JOIN tenants t ON t.id = l.tenant_id "
+            "ORDER BY p.date DESC, p.id DESC"
+        ).fetchall()
+        return to_dicts(rows)
+    finally:
+        conn.close()
+
+
+class PaymentIn(BaseModel):
+    lease_id: int
+    date: str
+    kind: str = "Miete"
+    amount: float
+    status: str = "gegangen"
+    note: str | None = None
+
+
+@app.post("/api/payments", status_code=201)
+def create_payment(p: PaymentIn):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO payments (lease_id, date, kind, amount, status, note) "
+            "VALUES (?,?,?,?,?,?)",
+            (p.lease_id, p.date, p.kind, p.amount, p.status, p.note),
+        )
+        conn.commit()
+        return {"id": cur.lastrowid}
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Kosten
+@app.get("/api/costs")
+def list_costs(year: str | None = None):
+    conn = get_connection()
+    try:
+        if year:
+            rows = conn.execute(
+                "SELECT c.*, p.code AS property_code, u.code AS unit_code "
+                "FROM costs c "
+                "JOIN properties p ON p.id = c.property_id "
+                "LEFT JOIN units u ON u.id = c.unit_id "
+                "WHERE substr(c.date,1,4)=? ORDER BY c.date DESC, c.id DESC",
+                (year,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT c.*, p.code AS property_code, u.code AS unit_code "
+                "FROM costs c "
+                "JOIN properties p ON p.id = c.property_id "
+                "LEFT JOIN units u ON u.id = c.unit_id "
+                "ORDER BY c.date DESC, c.id DESC"
+            ).fetchall()
+        return to_dicts(rows)
+    finally:
+        conn.close()
+
+
+class CostIn(BaseModel):
+    date: str
+    amount: float
+    creditor: str | None = None
+    vat_rate: float = 19.0
+    category: str = "Sonstiges"
+    property_id: int
+    unit_id: int | None = None
+    document_id: int | None = None
+    note: str | None = None
+
+
+@app.post("/api/costs", status_code=201)
+def create_cost(c: CostIn):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO costs (date, creditor, amount, vat_rate, category, property_id, "
+            "unit_id, document_id, note) VALUES (?,?,?,?,?,?,?,?,?)",
+            (c.date, c.creditor, c.amount, c.vat_rate, c.category,
+             c.property_id, c.unit_id, c.document_id, c.note),
+        )
+        conn.commit()
+        return {"id": cur.lastrowid}
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.delete("/api/costs/{cost_id}")
+def delete_cost(cost_id: int):
+    conn = get_connection()
+    try:
+        cur = conn.execute("DELETE FROM costs WHERE id=?", (cost_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Kosten-Eintrag nicht gefunden")
+        conn.commit()
+        return {"status": "deleted"}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Nebenkosten
+@app.get("/api/nk/{year}")
+def nk_statement(year: str):
+    """Vorbereitung der Nebenkostenabrechnung: Vorauszahlungen vs. umlagefaehige Kosten."""
+    conn = get_connection()
+    try:
+        units = to_dicts(conn.execute(
+            "SELECT u.id, u.code, u.label, u.area_m2, u.property_id, p.code AS property_code "
+            "FROM units u JOIN properties p ON p.id=u.property_id ORDER BY u.code"
+        ).fetchall())
+
+        voraus = {}
+        for row in conn.execute(
+            "SELECT l.unit_id uid, COALESCE(SUM(p.amount),0) s FROM payments p "
+            "JOIN leases l ON l.id=p.lease_id WHERE p.kind='Nebenkosten' "
+            "AND substr(p.date,1,4)=? GROUP BY l.unit_id", (year,)
+        ).fetchall():
+            voraus[row["uid"]] = row["s"]
+
+        prop_costs = {}
+        for row in conn.execute(
+            "SELECT property_id pid, COALESCE(SUM(amount),0) s FROM costs "
+            "WHERE category='Nebenkosten' AND substr(date,1,4)=? AND unit_id IS NULL "
+            "GROUP BY property_id", (year,)
+        ).fetchall():
+            prop_costs[row["pid"]] = row["s"]
+
+        unit_costs = {}
+        for row in conn.execute(
+            "SELECT unit_id uid, COALESCE(SUM(amount),0) s FROM costs "
+            "WHERE category='Nebenkosten' AND substr(date,1,4)=? AND unit_id IS NOT NULL "
+            "GROUP BY unit_id", (year,)
+        ).fetchall():
+            unit_costs[row["uid"]] = row["s"]
+
+        area_by_prop = {}
+        for u in units:
+            area_by_prop.setdefault(u["property_id"], 0.0)
+            area_by_prop[u["property_id"]] += u["area_m2"] or 0.0
+
+        result = []
+        for u in units:
+            area = u["area_m2"] or 0.0
+            prop_total = prop_costs.get(u["property_id"], 0.0)
+            prop_area = area_by_prop.get(u["property_id"], 0.0)
+            share = prop_total * (area / prop_area) if prop_area else 0.0
+            direct = unit_costs.get(u["id"], 0.0)
+            prepaid = voraus.get(u["id"], 0.0)
+            allocated = share + direct
+            result.append({
+                **u,
+                "prepaid": prepaid,
+                "allocated": allocated,
+                "share": share,
+                "direct": direct,
+                "diff": prepaid - allocated,
+            })
+        return {"year": year, "units": result}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Controlling
+@app.get("/api/controlling")
+def controlling(year: str | None = None):
+    y = year or datetime.now().strftime("%Y")
+    conn = get_connection()
+    try:
+        rows = to_dicts(conn.execute(
+            """
+            SELECT p.id, p.code, p.name, p.purchase_price,
+              (SELECT COALESCE(SUM(area_m2),0) FROM units WHERE property_id=p.id) AS area_m2,
+              (SELECT COUNT(*) FROM units WHERE property_id=p.id) AS units_total,
+              (SELECT COUNT(*) FROM units WHERE property_id=p.id AND status='vermietet') AS units_leased,
+              (SELECT COALESCE(SUM(l.rent_net+COALESCE(l.rent_nk,0)),0) FROM leases l
+                 JOIN units u ON u.id=l.unit_id WHERE u.property_id=p.id AND l.status='aktiv') AS monthly_rent,
+              (SELECT COALESCE(SUM(c.amount),0) FROM costs c
+                 WHERE c.property_id=p.id AND substr(c.date,1,4)=:y) AS costs_year,
+              (SELECT COALESCE(SUM(pay.amount),0) FROM payments pay
+                 JOIN leases l ON l.id=pay.lease_id JOIN units u ON u.id=l.unit_id
+                 WHERE u.property_id=p.id AND substr(pay.date,1,4)=:y
+                   AND pay.status != 'ruecklaeufig') AS payments_year
+            FROM properties p ORDER BY p.code
+            """,
+            {"y": y},
+        ).fetchall())
+        for r in rows:
+            annual_rent = (r["monthly_rent"] or 0.0) * 12
+            costs = r["costs_year"] or 0.0
+            r["annual_rent"] = annual_rent
+            r["net_cashflow"] = annual_rent - costs
+            price = r["purchase_price"] or 0.0
+            r["yield_percent"] = ((annual_rent - costs) / price * 100) if price else None
+            area = r["area_m2"] or 0.0
+            r["rent_per_m2"] = ((r["monthly_rent"] or 0.0) / area) if area else None
+            r["costs_per_m2"] = (costs / area) if area else None
+            r["occupancy_percent"] = (
+                (r["units_leased"] / r["units_total"] * 100) if r["units_total"] else None
+            )
+        return {"year": y, "properties": rows}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Aufgaben
+@app.get("/api/tasks")
+def list_tasks():
+    conn = get_connection()
+    try:
+        rows = to_dicts(conn.execute(
+            "SELECT * FROM tasks ORDER BY done, due_date IS NULL, due_date"
+        ).fetchall())
+        return rows
+    finally:
+        conn.close()
+
+
+class TaskIn(BaseModel):
+    title: str
+    due_date: str | None = None
+
+
+@app.post("/api/tasks", status_code=201)
+def create_task(t: TaskIn):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO tasks (title, due_date) VALUES (?,?)", (t.title, t.due_date)
+        )
+        conn.commit()
+        return {"id": cur.lastrowid}
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.patch("/api/tasks/{task_id}/toggle")
+def toggle_task(task_id: int):
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE tasks SET done = 1 - done WHERE id=?", (task_id,))
+        conn.commit()
+        return {"status": "toggled"}
+    finally:
+        conn.close()
+
+
+@app.delete("/api/tasks/{task_id}")
+def delete_task(task_id: int):
+    conn = get_connection()
+    try:
+        cur = conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Aufgabe nicht gefunden")
+        conn.commit()
+        return {"status": "deleted"}
     finally:
         conn.close()
 

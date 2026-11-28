@@ -56,8 +56,8 @@ Alle Daten (auch die KI-Verarbeitung) bleiben ausschließlich auf dem Rechner.
 
 ## Roadmap
 
-- **Etappe 1 (fertig):** Datenbank, Dashboard, Objekte, Einheiten, Mieter, Verträge, Dokumente
+- **Etappe 1 (fertig):** Datenbank, Objekte, Einheiten, Mieter, Verträge, Dokumente
 - **Etappe 2 (fertig):** KI-Beleg-Workflow (Upload → Texterkennung → Ollama → Freigabe → Einpflegen)
-- **Etappe 2b:** Rechnungen automatisch als Kosten/Nebenkosten verbuchen, Kontoauszüge auswerten (Mieteingänge)
-- **Etappe 3:** Controlling (Rendite, Cashflow, m²-Kosten), Fristen & Erinnerungen
-- **Etappe 4:** Mandanten-Modul (Makler-/Hausverwaltung), Mieteingänge aus Kontoauszügen
+- **Etappe 2b (fertig):** Kostenverwaltung (Kategorien, Objekt-/Einheitszuordnung), Rechnung aus dem KI-Eingang direkt verbuchen, Zahlungen/Mieteingänge erfassen
+- **Etappe 3 (fertig):** Controlling (Rendite, Cashflow, Auslastung, €/m²), Nebenkostenabrechnungs-Vorbereitung (Vorauszahlung vs. umlagefähige Kosten, Verteilung nach Wohnfläche), Aufgaben & Fristen, Dashboard mit Cashflow-Diagramm
+- **Etappe 4 (offen):** Mandanten-Modul (Makler-/Hausverwaltung), Mieteingänge automatisch aus Kontoauszügen (KI), Dokument-Download/Vorschau, PDF-Export der Nebenkostenabrechnung

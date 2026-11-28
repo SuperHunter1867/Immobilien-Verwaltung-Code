@@ -85,6 +85,20 @@ CREATE TABLE IF NOT EXISTS documents (
     created_at TEXT DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS costs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    date         TEXT NOT NULL,
+    creditor     TEXT,
+    amount       REAL NOT NULL,
+    vat_rate     REAL DEFAULT 19.0,
+    category     TEXT NOT NULL DEFAULT 'Sonstiges',
+    property_id  INTEGER NOT NULL REFERENCES properties(id),
+    unit_id      INTEGER REFERENCES units(id),
+    document_id  INTEGER REFERENCES documents(id),
+    note         TEXT,
+    created_at   TEXT DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS tasks (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     title     TEXT NOT NULL,
