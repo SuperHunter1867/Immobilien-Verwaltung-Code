@@ -369,6 +369,26 @@ async def _ai_extract_impl(files: list[UploadFile] = File(...)):
 def _process_target(target: Path, n_files: int) -> dict:
     """Kern des KI-Eingangs: Datei auslesen, KI-Vorschlag, Entwurf in der DB.
     Wird vom Upload und vom Posteingang-Nachholen benutzt."""
+    VIDEO_SUFFIXES = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".wmv")
+    if target.suffix.lower() in VIDEO_SUFFIXES:
+        conn = get_connection()
+        try:
+            cur = conn.execute(
+                "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status) "
+                "VALUES (?,?,?,?,?,?)",
+                ("02", "Video", target.stem, str(target), "", "draft"),
+            )
+            conn.commit()
+            return {
+                "id": cur.lastrowid, "folder": "02", "doc_type": "Video",
+                "title": target.stem, "creditor": None, "amount": None, "doc_date": None,
+                "folder_label": FOLDER_CODES["02"], "preview": "(Video – keine Texterkennung)",
+                "file_path": str(target), "combined": False, "attachments": 0,
+                "suggested_filename": sanitize_filename(target.stem),
+            }
+        finally:
+            conn.close()
+
     try:
         text = extract_text(target)
     except HTTPException:
