@@ -35,7 +35,11 @@ CONTENT = [
     ("p", "Fertig: Datenbank + lokale KI-Beleg-Workflow (Zusammenheften, Freigabe, Umbenennen), Kosten mit Buchungs-IDs und Doppelprüfung, Einnahmen nach Bereichen, Nebenkosten-Vorbereitung, Controlling, Flächen, Depot, Kontakte, Aufgaben, Dashboard mit Cashflow-Diagramm, Datentrennung Code/Daten, USB-Backup. Offen: Word-Dateien öffnen + versionierte Speicherung (nie überschreiben: _v2, _v3), Bild-Extraktion aus .docx, Mieteingänge automatisch aus Kontoauszügen (KI), Dokument-Vorschau/Download im Fenster, PDF-Export Nebenkostenabrechnung, Mandanten-Modul (Makler/Hausverwaltung), Steuerberater-Paket (Jahreszusammenfassung + Belege), Depot-Kurswerte manuell vom Handy-Export, Erinnerungen an fehlende Unterlagen."),
     ("h", "12. Startanweisung für die wiederherstellende KI"),
     ("p", "Baue die Software exakt nach dieser Anweisung als lokale Windows-Desktop-App: Python/FastAPI-Backend + pywebview-Fenster + SQLite in Eigenordner im Benutzerprofil, Ollama lokal für Dokumentauslesen, striktes Freigabe-Prinzip, alle Module nach Abschnitt 7, alle Regeln nach Abschnitt 9. Start per start.bat (erzeugt venv, installiert requirements, öffnet Fenster). Alles offline, keine Cloud, keine externen Abhängigkeiten zur Laufzeit. Dann die offenen Fragen (Abschnitt 10) mit Dominik klären und diese Datei aktualisieren."),
-]
+    ("h", "13. Upgrade-Historie v1.5 bis v1.7 (Stand 28.11.2026)"),
+    ("p", "v1.5 (Bilderkennung): Foto-/Scan-PDFs und Bilder ohne Textebene werden lokal per OCR gelesen. Paket 'rapidocr' (RapidAI, ab v2.0). ACHTUNG fuer die Wiederherstellung: das aeltere Paket rapidocr-onnxruntime verlangt Python unter 3.12 und scheitert an Python 3.13 - Dominiks Rechner hat Python 3.13. Alle 3 ONNX-Modelle sind im Paket enthalten (keine Cloud). PDF-Seiten werden mit pypdfium2 in Bilder gerendert (200 dpi). Ablauf in extract_text: PDF-Text unter 20 Zeichen -> OCR-Fallback; reine Bilddateien immer OCR. ocr_image_file unterstuetzt beide RapidOCR-APIs (neu: result.txts; alt: Tupel). "
+        "v1.6 (Robustheit + Design): (a) Namenskollision beim Einsortieren: eindeutige Pfade mit Suffix -2/-3 statt FileExistsError (unique_path in main.py). (b) Zusammenfuegen-Frage inline im Posteingang statt Browser-Popup. (c) Dokument-Vorschau nur bei gewaehlter Datei. (d) Ollama-Statuszeile dezent. (e) Durchgaengig dunkles Design (dunkle Glas-Karten statt weisser). (f) Startseite kompakt mit Kacheln. (g) Dashboard mit Jahresregler, Kachel-Titel 'Offene Vorschlaege (Posteingang)'. (h) Mieter-Tabelle: erste Spalte = Mietverhaeltnis-Code (IM01-MV01). (i) 'Kosten' heisst jetzt 'Rechnungen'. (j) Loesch-Buttons entfernt bei Rechnungen/Depot/Versicherungen (Datenbankeintraege bleiben; Aufgaben+Kontakte behalten Loeschen). (k) Depot: SVG-Chart des kumulierten Kapitaleinsatzes. (l) Mietvertrag im Posteingang: Formular fragt 'Neuer Mieter? Welche Einheit?'; beim Einpflegen werden Mieter + Mietverhaeltnis mit Auto-Code IMxx-MVxx angelegt (_lease_code_for), Einheit wird 'vermietet'. Nebenkostenfrist: 12 Monate nach Ende des Abrechnungszeitraums, also 31.12. des Folgejahres. "
+        "v1.7 (Bedienung): Startdatei heisst 'Immobilien-Manager Starten.bat' (Icon: app/icon.ico). einrichten.bat: entfernt einmalig die Windows-Sicherheitswarnung (PowerShell Unblock-File ueber alle Dateien) und erstellt eine Desktop-Verknuepfung 'Immobilien-Manager' mit Icon. Startseite ohne Sidebar (body-Klasse start-mode): Begruessung nach Tageszeit ('Guten Morgen/Tag/Abend, Dominik - was moechtest du tun?'), 3 grosse Kacheln (Posteingang, Dashboard, Kontakte) und Dropdown 'Alle anderen Kapitel' fuer den Rest. Posteingang: grosse Drop-Zone (Klick oder Drag&Drop; Auswahl startet direkt, kein separater Button mehr), Formular-Ueberschrift 'Verbuchungsvorschlag - Ist das so richtig?', der Block 'Erkannter Text' ist entfernt (Text bleibt in der DB), Zusammenfuegen-Panel nur noch Zusammenfuegen oder Verwerfen. Farbwelt: neutrales Graphit mit Petrol-Akzenten statt Blau. 'Objekte & Einheiten' heisst jetzt 'Immobilienbestand': Einheiten-Tabelle und Einheiten-Button entfernt; die Objektliste zeigt vermietet?-Badge und Miete/Monat, Klick auf eine Zeile klappt die Flaechen aus. Vertrags-Seite aus der Sidebar entfernt: der Mietvertrag wird beim Mieter angelegt (Formular unter Mieter: Name + freie Einheit + Beginn + Kaltmiete + NK-VZ + Kaution -> Mieter plus Mietverhaeltnis mit Auto-Code, Einheit wird 'vermietet'); 'Mieteingang erfassen' und die Zahlungstabelle liegen jetzt ebenfalls unter Mieter. Mieter-Detailfenster: Nebenkosten-Stand (Vorauszahlungen des Mieters vs. umlagefaehige Kosten + Differenz, gruen/rot) und Unterlagen-Liste aus Ordner 05 (Titel enthaelt den Mietername) mit Oeffnen-Button. Steuerrelevante Belege (Haken 'Relevant fuer die Steuererklaerung') werden beim Einpflegen zusaetzlich kopiert nach Steuern/Belege-JJJJ (JJJJ aus Belegdatum) - so gibt es pro Jahr einen fertigen Uebergabe-Ordner fuer den Steuerberater. Dashboard-Jahresregler ab 2022, erster Eintrag 'Gesamte Zeit'."),
+] + []
 
 def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -73,44 +77,6 @@ def _upgrade_text(t: str) -> str:
         "'Immobilien-Manager-Daten/immobilien.db', (4) Rueckfall: Standardort neu anlegen. "
         "Einstellungen-Seite schreibt die Zeigerdatei mit. "
         "(7) Physische Ablage (Windows-Explorer): UMGESETZT 28.11.2026")
-    t = t.replace(
-        "Bei gescannten Dokumenten ohne Textebene wird bald die Bilderkennung ergaenzt",
-    t = t.replace(
-        "UMGESETZT (v1.6): (a)",
-        "UMGESETZT (v1.7): Startdatei heisst 'Immobilien-Manager Starten.bat' (mit app/icon.ico); "
-        "einrichten.bat entfernt einmalig die Windows-Sicherheitswarnung (Unblock-File) und legt "
-        "eine Desktop-Verknuepfung mit Icon an. Startseite ohne Sidebar (start-mode am body): "
-        "Begruessung nach Tageszeit + 3 grosse Kacheln (Posteingang/Dashboard/Kontakte) + Dropdown "
-        "'Alle anderen Kapitel'. Posteingang: grosse Drop-Zone (Klick oder Drag&Drop, Auswahl startet "
-        "direkt), 'Verbuchungsvorschlag' als Formular-Ueberschrift, erkannter-Text-Block entfernt, "
-        "Zusammenfuegen-Panel nur noch Zusammenfuegen/Verwerfen. Farben: neutrales Graphit mit "
-        "Petrol-Akzenten statt Blau. 'Objekte & Einheiten' heisst 'Immobilienbestand' (Einheiten-"
-        "Tabelle + Button entfernt; Objektliste zeigt vermietet? + Miete/Monat). Vertrags-Seite aus "
-        "der Sidebar entfernt: Mietvertrag wird beim Mieter angelegt (Formular: Name + freie Einheit "
-        "+ Mieten + Kaution, erzeugt Mieter + Mietverhaeltnis mit Auto-Code); Mieteingang-Erfassung "
-        "und Zahlungstabelle liegen jetzt unter Mieter. Mieter-Detail: Nebenkosten-Stand (Voraus-"
-        "zahlungen vs. umlagefaehig + Differenz) und Unterlagen-Liste (Ordner 05, Titel enthaelt "
-        "Mietername) mit Oeffnen-Button. Steuerrelevante Belege werden beim Einpflegen zusaetzlich "
-        "nach Steuern/Belege-JJJJ kopiert. Dashboard-Jahresregler ab 2022 mit 'Gesamte Zeit'. "
-        "Vorher (v1.6): (a)", 1)
-        "UMGESETZT (v1.6): (a) Namenskollision beim Einsortieren: eindeutige Pfade mit Suffix " 
-        "-2/-3 statt FileExistsError (unique_path). (b) Zusammenfuegen-Frage inline im " 
-        "Posteingang (combine-Panel mit 3 Buttons) statt Browser-Popup. (c) Dokument-Vorschau " 
-        "nur sichtbar, wenn eine Datei ausgewaehlt ist. (d) Ollama-Statuszeile dezent. (e) " 
-        "Durchgaengig dunkles Design (dunkle Glas-Karten statt weisser). (f) Startseite kompakt: " 
-        "Hallo Dominik - was moechtest du dir ansehen? + grosse Kacheln fuer Posteingang, " 
-        "Dashboard, Kontakte, kleine fuer den Rest. (g) Dashboard mit Jahresregler (Alle Zeit + " 
-        "Jahre), Kachel-Titel 'Offene Vorschlaege (Posteingang)'. (h) Mieter-Tabelle: erste " 
-        "Spalte = Mietverhaeltnis-Code (IM01-MV01 ...). (i) 'Kosten' heisst jetzt 'Rechnungen'. " 
-        "(j) Loesch-Buttons entfernt bei Rechnungen/Depot/Versicherungen (Datenbankeintraege " 
-        "bleiben bestehen; Aufgaben+Kontakte behalten Loeschen). (k) Depot: SVG-Chart des " 
-        "kumulierten Kapitaleinsatzes. (l) Mietvertrag im Posteingang: Formular fragt Neuer " 
-        "Mieter? + Einheit; beim Einpflegen werden Mieter + Mietverhaeltnis (Auto-Code " 
-        "IMxx-MVxx) angelegt, Einheit wird 'vermietet' (approve mit mieter_name/mieter_neu/" 
-        "unit_id, Hilfsfunktion _lease_code_for). Nebenkostenfrist: rechtlich 12 Monate nach " 
-        "Ende des Abrechnungszeitraums, also 31.12. des Folgejahres (in Erinnerungen " 
-        "umgesetzt).")
-    t = t.replace("Bei gescannten Dokumenten ohne Textebene wird bald die Bilderkennung ergaenzt", "UMGESETZT (v1.5): OCR", 1)
     t = t.replace(
         "Davor fertig: Datenbank + lokale KI-Beleg-Workflow",
         "Fertig (v1.4): 'Posteingang' (vorher KI-Eingang) als eigene Gruppe ganz oben in der Sidebar. "
