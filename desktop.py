@@ -3,8 +3,11 @@ import sys
 import threading
 import time
 import urllib.request
+from pathlib import Path
 
 import uvicorn
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "app"))
 
 from main import app
 
