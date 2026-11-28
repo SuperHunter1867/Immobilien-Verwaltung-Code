@@ -138,7 +138,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const btn = document.getElementById("ai-extract-btn");
     btn.disabled = true;
-    btn.textContent = "KI liest aus ... (kann 1–2 Minuten dauern)";
+    btn.textContent = "KI liest aus ... (beim ersten Mal kann es einige Minuten dauern)";
     try {
       const fd = new FormData();
       fd.append("file", input.files[0]);

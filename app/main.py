@@ -179,11 +179,18 @@ async def ai_extract(file: UploadFile = File(...)):
                 "stream": False,
                 "options": {"temperature": 0},
             },
-            timeout=180,
+            timeout=httpx.Timeout(600.0, connect=10.0),
         )
         resp.raise_for_status()
         ai_content = resp.json()["message"]["content"]
         proposal = parse_ai_json(ai_content)
+    except httpx.TimeoutException:
+        raise HTTPException(
+            504,
+            "Zeitueberschreitung: Das Modell brauchte zu lange fuer die Antwort. "
+            "Bitte erneut versuchen - beim ersten Aufruf muss das Modell erst in den "
+            "Arbeitsspeicher geladen werden, danach geht es schneller.",
+        )
     except httpx.HTTPError:
         raise HTTPException(503, "Ollama konnte nicht erreicht werden. Laeuft Ollama?")
     except (ValueError, KeyError, json.JSONDecodeError):
