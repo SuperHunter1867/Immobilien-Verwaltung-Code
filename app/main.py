@@ -30,7 +30,9 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-app = FastAPI(title="Immobilien-Manager", version="0.3.0")
+APP_VERSION = "1.2.0"
+
+app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
 
 @app.on_event("startup")
@@ -92,6 +94,7 @@ def ai_status():
         "model": OLLAMA_MODELS[0],
         "fallback_model": OLLAMA_MODELS[1],
         "ollama_version": ollama_version(),
+        "app_version": APP_VERSION,
     }
 
 
@@ -254,7 +257,17 @@ async def ai_extract(files: list[UploadFile] = File(...)):
         content = await file.read()
         target.write_bytes(content)
 
-    text = extract_text(target)
+    try:
+        text = extract_text(target)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            422,
+            f"Datei konnte nicht gelesen werden: {type(exc).__name__}: {exc}. "
+            "Mögliche Ursachen: beschädigte oder passwortgeschützte PDF, kein Text, "
+            "ungültiges Format. Bitte Datei prüfen oder als PDF neu speichern.",
+        )
 
     attachments = []
     if target.suffix.lower() == ".eml":

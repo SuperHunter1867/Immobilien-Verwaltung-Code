@@ -517,7 +517,7 @@ document.addEventListener("DOMContentLoaded", () => {
     el.textContent = "Prüfe Ollama-Status ...";
     try {
       const s = await api("/api/ai/status");
-      const v = s.ollama_version ? " – Ollama v" + s.ollama_version : "";
+      const v = " – App v" + (s.app_version || "1.2.0") + (s.ollama_version ? " · Ollama v" + s.ollama_version : "");
       if (!s.ollama_running) el.textContent = "❌ Ollama läuft nicht" + v + ". Ollama starten und ggf.: ollama pull llama3.2:3b";
       else if (!s.model_available) el.textContent = "⚠ Ollama läuft" + v + ", aber Modell fehlt. Ausführen: ollama pull llama3.2:3b";
       else el.textContent = "✅ Ollama bereit" + v + " – alles läuft lokal auf diesem Rechner.";
