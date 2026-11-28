@@ -172,17 +172,17 @@ async def ai_extract(file: UploadFile = File(...)):
     prompt = build_prompt(text)
     try:
         resp = httpx.post(
-            OLLAMA_URL + "/api/chat",
+            OLLAMA_URL + "/api/generate",
             json={
                 "model": OLLAMA_MODEL,
-                "messages": [{"role": "user", "content": prompt}],
+                "prompt": prompt,
                 "stream": False,
                 "options": {"temperature": 0},
             },
             timeout=httpx.Timeout(600.0, connect=10.0),
         )
         resp.raise_for_status()
-        ai_content = resp.json()["message"]["content"]
+        ai_content = resp.json()["response"]
         proposal = parse_ai_json(ai_content)
     except httpx.TimeoutException:
         raise HTTPException(
@@ -191,8 +191,20 @@ async def ai_extract(file: UploadFile = File(...)):
             "Bitte erneut versuchen - beim ersten Aufruf muss das Modell erst in den "
             "Arbeitsspeicher geladen werden, danach geht es schneller.",
         )
-    except httpx.HTTPError:
-        raise HTTPException(503, "Ollama konnte nicht erreicht werden. Laeuft Ollama?")
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            502,
+            f"Ollama antwortete mit Fehler {exc.response.status_code}. "
+            "Bitte Ollama aktualisieren (https://ollama.com) - aeltere Versionen "
+            "kennen den verwendeten Endpunkt noch nicht.",
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            503,
+            f"Ollama konnte nicht erreicht werden ({type(exc).__name__}). "
+            "Bitte pruefen: Läuft Ollama? (Lama-Symbol neben der Uhr, Status muss "
+            "'Ollama is running' zeigen). Ggf. Ollama neu starten und erneut versuchen.",
+        )
     except (ValueError, KeyError, json.JSONDecodeError):
         raise HTTPException(502, "Die KI-Antwort konnte nicht ausgewertet werden. Bitte erneut versuchen.")
 
