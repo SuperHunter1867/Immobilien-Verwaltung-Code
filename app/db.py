@@ -257,15 +257,12 @@ CREATE TABLE IF NOT EXISTS nk_abrechnungen (
 """
 
 CATEGORIES = [
-    ("00", "Buchhaltung (Dashboard)"),
     ("01", "Urkunden"),
     ("02", "Objektdokumentation"),
-    ("03", "Mietunterlagen, Vorlagen & Formulare"),
     ("04", "Ausschreibungen"),
     ("05", "Mietverhältnisse / Mietakten"),
     ("06", "Rechnungen"),
-    ("07", "Versicherungen (aktiv / erloschen / Protokolle)"),
-    ("08", "Investmentdepot (Einzahlung / Auszahlung / Dividende)"),
+    ("07", "Versicherungen"),
 ]
 
 
@@ -286,16 +283,12 @@ def get_connection() -> sqlite3.Connection:
 
 
 FOLDER_LABELS = {
-    "00": "00 Buchhaltung",
     "01": "01 Urkunden",
     "02": "02 Objektdokumentation",
-    "03": "03 Mietunterlagen - Vorlagen & Formulare",
     "04": "04 Ausschreibungen",
     "05": "05 Mietverhältnisse - Mieterakten",
     "06": "06 Rechnungen",
     "07": "07 Versicherungen",
-    "08": "08 Investment - Depot",
-    "99": "99 Allgemein",
 }
 
 

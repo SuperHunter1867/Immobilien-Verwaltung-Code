@@ -537,10 +537,14 @@ th.num { text-align: right; }
 
 /* ---- Posteingang-Warnung (Inbox) ---- */
 .inbox-warning {
-  border: 1px solid rgba(255, 170, 60, 0.55);
-  background: rgba(255, 170, 60, 0.08);
-  border-radius: 12px; padding: 12px 16px; margin-bottom: 14px;
+  border: 1px solid #e8d28a;
+  background: #fffdf3;
+  border-radius: 10px; padding: 8px 12px; margin-bottom: 10px;
 }
+.inbox-warning p { margin: 2px 0 6px; font-size: 0.88rem; }
+.inbox-warning .inbox-row { padding: 3px 0; }
+.warn-head { margin: 0 0 6px; font-size: 0.88rem; color: #6b5b1e; }
+.warn-tri { vertical-align: -2px; margin-right: 5px; }
 .inbox-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; flex-wrap: wrap; }
 .inbox-row span:first-child { flex: 1; min-width: 200px; }
 
@@ -659,7 +663,9 @@ tr.expand-row > td { background: #f4fbfa; }
 .start-hero { text-align: center; max-width: 760px; width: 100%; }
 .start-hero .start-logo { width: 260px; height: auto; margin-bottom: 8px; filter: drop-shadow(0 6px 18px rgba(46, 168, 162, 0.35)); }
 .start-hero h1 { font-size: 2.3rem; margin: 8px 0 4px; color: #26303b; }
-.start-question { font-size: 1.15rem; color: #5c6b7c; margin: 0 0 26px; }
+.start-question { font-size: 0.98rem; font-weight: 500; color: #93a1af; letter-spacing: 0.02em; margin: 2px 0 24px; }
+body.start-mode { overflow: hidden; }
+body.start-mode main { overflow: hidden; }
 .tiles.center { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; margin: 0 auto 22px; }
 .tiles.center .tile { width: 190px; align-items: center; text-align: center; padding: 26px 18px; }
 .start-more { max-width: 430px; margin: 0 auto; width: 100%; }
@@ -685,7 +691,21 @@ main { flex: 1; min-width: 0; max-width: none !important; width: 100%; }
 
 
 /* Status-Kaestchen Ollama */
-.status-line.ok { background: #e6f7f1; border: 1px solid #9adfc8; color: #1c6b52; padding: 9px 14px; border-radius: 10px; font-size: 0.95rem; font-weight: 600; }
-.status-line.bad { background: #fdeaea; border: 1px solid #f0b3b3; color: #a03030; padding: 9px 14px; border-radius: 10px; font-size: 0.95rem; font-weight: 600; }
+.status-line.ok { background: #eefaf3; border: 1.5px solid #1e8e3e; color: #1c6b52; padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; }
+.status-line.bad { background: #fdf1f0; border: 1.5px solid #c62828; color: #a03030; padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; }
+.status-line .st-badge { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; color: #fff; font-size: 12px; font-weight: 800; margin-right: 7px; vertical-align: -4px; }
+.status-line.ok .st-badge { background: #1e8e3e; }
+.status-line.bad .st-badge { background: #c62828; }
+.status-line .st-head { font-weight: 700; }
+.status-line .st-sub { display: block; font-size: 11.5px; font-weight: 400; color: #7d8b99; margin-top: 3px; }
 .card.clickable { cursor: pointer; }
 .card.clickable:hover { border-color: #2ea8a2; box-shadow: 0 6px 18px rgba(46, 168, 162, 0.2); }
+
+/* ---- Klassifizierung: Rechnung/Geldfluss ja-nein ---- */
+.classification-row { display: flex; gap: 12px; margin: 12px 0 4px; flex-wrap: wrap; }
+.cls-box { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 9px; border: 1.5px solid #cfd8e0; background: #fff; color: #5c6b7c; font-size: 0.88rem; font-weight: 600; cursor: pointer; opacity: 0.62; }
+.cls-box:hover { opacity: 0.85; }
+.cls-box.green.active { border-color: #1e8e3e; background: #eefaf3; color: #1c6b52; opacity: 1; }
+.cls-box.red.active { border-color: #c62828; background: #fdf1f0; color: #a03030; opacity: 1; }
+
+.preview-video { max-width: 100%; max-height: 56vh; border-radius: 8px; background: #000; align-self: center; }

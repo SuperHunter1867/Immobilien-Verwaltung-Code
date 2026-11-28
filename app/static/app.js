@@ -102,7 +102,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderStart() {
     const h = new Date().getHours();
     const gruss = h < 11 ? "Guten Morgen" : h < 18 ? "Guten Tag" : "Guten Abend";
-    $("start-greeting").textContent = gruss + ", Dominik \u2013 was möchtest du tun?";
+    $("start-greeting").textContent = gruss + ", Dominik.";
     const t = $("start-tiles"); t.innerHTML = "";
     START_BIG.forEach(([page, title, desc]) => {
       const b = document.createElement("button");
@@ -526,16 +526,24 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // ---------------------------------------------------------------- KI-Eingang
-  const FOLDERS = [
-    ["00", "00 – Buchhaltung"], ["01", "01 – Urkunden"], ["02", "02 – Objektdokumentation"],
-    ["03", "03 – Vorlagen & Formulare"], ["04", "04 – Ausschreibungen"], ["05", "05 – Mietverhältnisse"],
-    ["06", "06 – Rechnungen"], ["07", "07 – Versicherungen"], ["08", "08 – Investmentdepot"]
-  ];
+  const FOLDERS_GELD = [["06", "Rechnungen"], ["07", "Versicherungen"]];
+  const FOLDERS_OHNE = [["01", "Urkunden"], ["02", "Objektdokumentation"], ["04", "Ausschreibungen"], ["05", "Mietverhältnisse / Mietakten"]];
   const folderSelect = $("f-folder");
-  FOLDERS.forEach(([code, label]) => {
-    const o = document.createElement("option"); o.value = code; o.textContent = label;
-    folderSelect.appendChild(o);
-  });
+  let classification = null;
+  function setClassification(cls) {
+    classification = cls;
+    $("cls-money").classList.toggle("active", cls === "geld");
+    $("cls-nomoney").classList.toggle("active", cls === "ohne");
+    folderSelect.innerHTML = "";
+    (cls === "geld" ? FOLDERS_GELD : FOLDERS_OHNE).forEach(([code, label]) => {
+      const o = document.createElement("option"); o.value = code; o.textContent = label;
+      folderSelect.appendChild(o);
+    });
+    $("f-check-row").classList.toggle("hidden", cls !== "geld");
+    if (cls !== "geld") { $("f-steuerlich").checked = false; $("f-nk_relevant").checked = false; }
+  }
+  $("cls-money").addEventListener("click", () => setClassification("geld"));
+  $("cls-nomoney").addEventListener("click", () => setClassification("ohne"));
 
   const aiMessage = $("ai-message");
   let currentDocId = null;
@@ -546,26 +554,99 @@ document.addEventListener("DOMContentLoaded", () => {
     aiMessage.classList.toggle("error", !!isError);
   }
 
+  function setAiStatus(el, ok, head, sub) {
+    el.classList.remove("ok", "bad");
+    el.classList.add(ok ? "ok" : "bad");
+    el.innerHTML = "";
+    const b = document.createElement("span");
+    b.className = "st-badge";
+    b.textContent = ok ? "\u2714" : "\u2718";
+    const t = document.createElement("span");
+    t.className = "st-head";
+    t.textContent = head;
+    el.append(b, t);
+    if (sub) {
+      const u = document.createElement("span");
+      u.className = "st-sub";
+      u.textContent = sub;
+      el.append(u);
+    }
+  }
+
   async function refreshAiStatus() {
     const el = $("ai-status");
-    el.classList.remove("ok", "bad");
-    el.textContent = "Pr\u00fcfe Ollama-Status ...";
+    el.textContent = "Pr\u00fcfe KI-Status ...";
     try {
       const s = await api("/api/ai/status");
-      const v = " \u2013 App v" + (s.app_version || "1.6.3") + (s.ollama_version ? " \u00b7 Ollama v" + s.ollama_version : "");
+      const v = "App v" + (s.app_version || "1.6.3") + (s.ollama_version ? " \u00b7 Ollama v" + s.ollama_version : "");
       if (!s.ollama_running) {
-        el.textContent = "\u274C Ollama l\u00e4uft nicht" + v + " \u2013 Ollama starten (Startmen\u00fc \u2192 Ollama)";
-        el.classList.add("bad");
+        setAiStatus(el, false, "OLLAMA-Problem", v + " \u2013 Ollama l\u00e4uft nicht. Bitte Ollama starten (Startmen\u00fc \u2192 Ollama).");
       } else if (!s.model_available) {
-        el.textContent = "\u26A0 Ollama l\u00e4uft" + v + ", aber Modell fehlt \u2013 ollama pull llama3.2:3b";
-        el.classList.add("bad");
+        setAiStatus(el, false, "OLLAMA-Problem", v + " \u2013 Modell fehlt. In der Konsole ausf\u00fchren: ollama pull llama3.2:3b");
       } else {
-        el.textContent = "\u2705 Ollama funktioniert \u2013 die KI ist bereit" + v;
-        el.classList.add("ok");
+        setAiStatus(el, true, "KI OLLAMA", v);
       }
     } catch (e) {
-      el.textContent = "Status konnte nicht gepr\u00fcft werden: " + e.message;
-      el.classList.add("bad");
+      setAiStatus(el, false, "OLLAMA-Problem", "Status konnte nicht gepr\u00fcft werden: " + e.message);
+    }
+  }
+
+  let aiQueue = [];
+  let combineFiles = [];
+  let currentFileUrl = null;
+
+  function fileKind(name) {
+    const ext = "." + ((name || "").split(".").pop() || "").toLowerCase();
+    if ([".mp4", ".webm"].includes(ext)) return "video";
+    if ([".mov", ".avi", ".mkv", ".wmv"].includes(ext)) return "video-extern";
+    if ([".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff"].includes(ext)) return "image";
+    if (ext === ".pdf") return "pdf";
+    return "other";
+  }
+
+  function renderPreview(box, url, name) {
+    const kind = fileKind(name);
+    box.innerHTML = "";
+    if (kind === "pdf") {
+      const fr = document.createElement("iframe");
+      fr.src = url; fr.className = "preview-frame";
+      box.appendChild(fr);
+    } else if (kind === "image") {
+      const im = document.createElement("img");
+      im.src = url; im.className = "preview-img";
+      box.appendChild(im);
+    } else if (kind === "video") {
+      const v = document.createElement("video");
+      v.src = url; v.className = "preview-video"; v.controls = true;
+      box.appendChild(v);
+    } else if (kind === "video-extern") {
+      box.innerHTML = "<p class='muted'>" + name + " \u2013 dieses Videoformat kann das Fenster nicht abspielen. \u{1F4C2} \u00d6ffnen spielt es im Windows-Programm ab.</p>";
+    } else {
+      box.innerHTML = "<p class='muted'>" + name + " \u2013 Vorschau f\u00fcr diesen Dateityp nicht m\u00f6glich.</p>";
+    }
+  }
+
+  function clearPreview() {
+    if (currentFileUrl) { URL.revokeObjectURL(currentFileUrl); currentFileUrl = null; }
+    $("ai-preview-panel").classList.add("hidden");
+    $("ai-preview-box").innerHTML = "<span class='muted'>Keine Datei ausgew\u00e4hlt</span>";
+  }
+
+  async function handleFiles(files) {
+    files = (files || []).filter(Boolean);
+    if (!files.length) return;
+    combineFiles = files;
+    $("ai-filelist").textContent = files.map(f => f.name).join(" \u00b7 ");
+    $("ai-preview-panel").classList.remove("hidden");
+    if (currentFileUrl) URL.revokeObjectURL(currentFileUrl);
+    currentFileUrl = URL.createObjectURL(files[0]);
+    renderPreview($("ai-preview-box"), currentFileUrl, files[0].name);
+    if (files.length > 1) {
+      $("combine-count").textContent = String(files.length);
+      $("ai-combine-panel").classList.remove("hidden");
+      setMsg("Mehrere Dateien ausgew\u00e4hlt \u2013 zusammenf\u00fcgen oder verwerfen?");
+    } else {
+      await processSingleFile(files[0]);
     }
   }
 
@@ -595,7 +676,12 @@ document.addEventListener("DOMContentLoaded", () => {
   function showProposal(p) {
     currentDocId = p.id;
     currentProposal = p;
-    folderSelect.value = p.folder;
+    const typ = (p.doc_type || "").toLowerCase();
+    const geldNahe = p.amount != null || ["06", "07"].includes(p.folder)
+      || typ.includes("rechnung") || typ.includes("versicherung") || typ.includes("invoice");
+    setClassification(geldNahe ? "geld" : "ohne");
+    const bekannt = FOLDERS_GELD.some(([c]) => c === p.folder) || FOLDERS_OHNE.some(([c]) => c === p.folder);
+    if (bekannt) folderSelect.value = p.folder;
     $("f-title").value = p.title || "";
     $("f-creditor").value = p.creditor || "";
     $("f-doc_date").value = p.doc_date || "";
@@ -606,7 +692,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("ai-book").classList.add("hidden");
     fillLeaseBox(p);
     const fname = p.suggested_filename || "";
-    setMsg("\u2705 Verbuchungsvorschlag f\u00fcr '" + fname + "' \u2013 Ist das so richtig? Gr\u00fcner Rahmen = bereit zum Verbuchen.");
+    setMsg("\u{1F916} Ollama hat '" + fname + "' gelesen \u2013 hier ist mein Verbuchungsvorschlag. Gr\u00fcner Rahmen = bereit zum Verbuchen.");
   }
 
   async function fillLeaseBox(p) {
@@ -678,21 +764,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function viewInboxFile(name) {
     $("ai-preview-panel").classList.remove("hidden");
-    const box = $("ai-preview-box");
-    const url = "/api/inbox/file?name=" + encodeURIComponent(name);
-    if (name.toLowerCase().endsWith(".pdf")) {
-      box.innerHTML = "";
-      const fr = document.createElement("iframe");
-      fr.src = url; fr.className = "preview-frame";
-      box.appendChild(fr);
-    } else if ([".png", ".jpg", ".jpeg", ".webp"].includes(name.toLowerCase().split(".").pop() && "." + name.toLowerCase().split(".").pop())) {
-      box.innerHTML = "";
-      const im = document.createElement("img");
-      im.src = url; im.className = "preview-img";
-      box.appendChild(im);
-    } else {
-      box.innerHTML = "<p class='muted'>" + name + " \u2013 Vorschau nicht moeglich.</p>";
-    }
+    renderPreview($("ai-preview-box"), "/api/inbox/file?name=" + encodeURIComponent(name), name);
   }
 
   $("ai-approve").addEventListener("click", async () => {
@@ -761,7 +833,12 @@ document.addEventListener("DOMContentLoaded", () => {
     box.classList.remove("hidden");
     box.innerHTML = "";
     const head = document.createElement("p");
-    head.innerHTML = "\u26A0 <strong>Im Posteingang liegen " + files.length + " Datei(en)</strong> \u2013 dort darf dauerhaft nichts liegen. Bitte auslesen oder l\u00f6schen:";
+    head.className = "warn-head";
+    head.innerHTML = '<svg class="warn-tri" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
+      + '<path d="M12 3 L22 20 H2 Z" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round"/>'
+      + '<line x1="12" y1="9.5" x2="12" y2="14" stroke="#c62828" stroke-width="2" stroke-linecap="round"/>'
+      + '<circle cx="12" cy="16.8" r="1.2" fill="#c62828"/></svg> '
+      + "<strong>Im Posteingang liegen " + files.length + " Datei(en)</strong> \u2013 dort darf dauerhaft nichts liegen. Bitte auslesen oder l\u00f6schen:";
     box.appendChild(head);
     files.forEach(f => {
       const row = document.createElement("div");
@@ -816,13 +893,6 @@ document.addEventListener("DOMContentLoaded", () => {
       r => r.property_code, r => eur(r.amount),
       r => statusBadge(r.beleg_status || "vorhanden")
     ]);
-    const tbody = document.querySelector("#tbl-costs tbody");
-    rows.forEach((r, i) => {
-      const tr = tbody.children[i];
-      if (!tr) return;
-      td.appendChild(document.createElement("span"));
-      tr.appendChild(td);
-    });
     const sum = rows.reduce((a, r) => a + (r.amount || 0), 0);
     $("costs-sum").textContent = "Summe: " + eur(sum);
   }
@@ -993,12 +1063,6 @@ document.addEventListener("DOMContentLoaded", () => {
       r => r.bemerkung || "–"
     ]);
     const tbody = document.querySelector("#tbl-depot tbody");
-    data.entries.forEach((r, i) => {
-      const tr = tbody.children[i];
-      if (!tr) return;
-      td.appendChild(document.createElement("span"));
-      tr.appendChild(td);
-    });
     const box = $("depot-kpis");
     box.innerHTML = "";
     [["Eingezahlt gesamt", eur(data.total_deposits), ""],
@@ -1011,7 +1075,6 @@ document.addEventListener("DOMContentLoaded", () => {
       box.appendChild(card);
     });
   }
-    renderDepotChart(data.entries);
 
   function renderDepotChart(entries) {
     const box = $("depot-chart");
@@ -1197,13 +1260,6 @@ document.addEventListener("DOMContentLoaded", () => {
       r => (r.property_code || "–"), r => r.start_date || "–", r => r.end_date || "–",
       r => r.praemie == null ? "–" : eur(r.praemie), r => r.zahlungsweise || "–", r => r.notes || "–"
     ]);
-    const tbody = document.querySelector("#tbl-insurances tbody");
-    rows.forEach((r, i) => {
-      const tr = tbody.children[i];
-      if (!tr) return;
-      td.appendChild(document.createElement("span"));
-      tr.appendChild(td);
-    });
   }
 
   async function loadProtokoll() {

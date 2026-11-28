@@ -9,3 +9,4 @@ pillow>=10.0
 pypdfium2>=4.30
 rapidocr>=2.0
 opencv-python-headless>=4.9
+onnxruntime>=1.17

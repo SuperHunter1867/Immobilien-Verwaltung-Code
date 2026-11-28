@@ -72,7 +72,7 @@
         <text x="262" y="201" font-size="13" font-weight="bold" fill="#8a6d1f" text-anchor="middle" font-family="Segoe UI, Arial">€</text>
       </svg>
       <h1 id="start-greeting">Willkommen</h1>
-      <p class="start-question">Was möchtest du tun?</p>
+      <p class="start-question">Hier ist eine Vorauswahl für dich.</p>
       <div class="tiles center" id="start-tiles"></div>
     </div>
   </section>
@@ -237,12 +237,16 @@
         <div id="ai-form" class="hidden">
           <h3>Verbuchungsvorschlag – Ist das so richtig?</h3>
           <div class="grid">
-            <label>Ordner<select id="f-folder"></select></label>
             <label>Titel<input id="f-title"></label>
+            <label>Dateiname (Schema, editierbar)<input id="f-filename"></label>
             <label>Datum (Brief-/Belegdatum)<input type="date" id="f-doc_date"></label>
             <label>Kreditor / Absender<input id="f-creditor"></label>
             <label>Immobilie<select id="f-property"></select></label>
-            <label>Dateiname (Schema, editierbar)<input id="f-filename"></label>
+            <label>Ordner<select id="f-folder"></select></label>
+          </div>
+          <div class="classification-row">
+            <button type="button" id="cls-money" class="cls-box green">✔ Rechnung / Geld geflossen</button>
+            <button type="button" id="cls-nomoney" class="cls-box red">✘ Kein Geldfluss</button>
           </div>
           <div class="check-row">
             <label class="check"><input type="checkbox" id="f-steuerlich"> Relevant für die Steuererklärung</label>
