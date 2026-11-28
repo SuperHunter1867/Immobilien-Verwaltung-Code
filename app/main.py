@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pypdf import PdfReader, PdfWriter
 from pydantic import BaseModel
 
-from db import CATEGORIES, DATA_DIR, FOLDER_LABELS, _ensure_physical_folders, get_connection, get_setting, init_db, set_setting
+from db import CATEGORIES, DATA_DIR, FOLDER_LABELS, _ensure_physical_folders, folder_dir, get_connection, get_setting, init_db, set_setting
 
 STATIC_DIR = Path(__file__).parent / "static"
 INBOX_DIR = DATA_DIR / "inbox"
@@ -378,12 +378,10 @@ async def _ai_extract_impl(files: list[UploadFile] = File(...)):
 
     conn = get_connection()
     try:
-        folder_dir = DATA_DIR / FOLDER_LABELS.get(proposal["folder"], proposal["folder"])
-        folder_dir.mkdir(parents=True, exist_ok=True)
-        final_name = sanitize_filename(
-            (body.filename if 'body' in dir() and body.filename else suggest_filename(proposal, target))
-        ) + target.suffix
-        final_path = folder_dir / final_name
+        dest_dir = DATA_DIR / FOLDER_LABELS.get(proposal["folder"], proposal["folder"])
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        final_name = sanitize_filename(suggest_filename(proposal, target)) + target.suffix
+        final_path = dest_dir / final_name
         if target.exists() and final_path != target:
             target.rename(final_path)
             target = final_path
@@ -408,6 +406,13 @@ async def _ai_extract_impl(files: list[UploadFile] = File(...)):
         proposal["id"] = cur.lastrowid
         proposal["folder_label"] = FOLDER_CODES[proposal["folder"]]
         proposal["preview"] = text[:500]
+
+        # Datei in den physischen Zielordner einsortieren (Windows-Explorer-Struktur)
+        if target.exists():
+            dest = folder_dir(proposal["folder"]) / final_path.name
+            if dest != final_path:
+                shutil.move(str(final_path), str(dest))
+        proposal["file_path"] = str(final_path)
         proposal["combined"] = len(files) > 1
         proposal["suggested_filename"] = suggest_filename(proposal, target)
 

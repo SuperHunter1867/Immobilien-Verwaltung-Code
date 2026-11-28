@@ -237,6 +237,13 @@ FOLDER_LABELS = {
 }
 
 
+def folder_dir(folder_code: str) -> Path:
+    """Physischer Ordner für einen Ordner-Code (wird bei Bedarf angelegt)."""
+    d = DATA_DIR / FOLDER_LABELS.get(folder_code, folder_code)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def _ensure_physical_folders() -> None:
     """Legt die physische Ordnerstruktur an (Windows-Explorer), falls sie fehlt."""
     for code in FOLDER_ORDER:
@@ -280,6 +287,8 @@ def init_db() -> None:
     conn = get_connection()
     conn.executescript(SCHEMA)
     _ensure_physical_folders()
+    for code in FOLDER_ORDER:
+        folder_dir(code)
 
     _ensure_columns(conn, "documents", [
         ("amount", "REAL"),
