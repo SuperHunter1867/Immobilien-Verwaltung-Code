@@ -448,6 +448,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const input = $("ai-file");
     setMsg(""); $("ai-form").classList.add("hidden");
     if (!input.files.length) { setMsg("Bitte zuerst eine Datei auswählen.", true); return; }
+    if (input.files.length > 1) {
+      const ok = confirm(
+        input.files.length + " Dateien ausgewählt.\n\n" +
+        "OK = alle zu EINEM Dokument zusammenheften (z. B. Vorder-/Rückseite einer Urkunde).\n" +
+        "Abbrechen = bitte nur eine Datei auswählen (jede einzeln verarbeiten)."
+      );
+      if (!ok) { setMsg("Bitte wählen Sie eine einzelne Datei aus oder bestätigen Sie das Zusammenheften erneut.", true); return; }
+    }
     const btn = $("ai-extract-btn");
     btn.disabled = true;
     btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
@@ -468,6 +476,7 @@ document.addEventListener("DOMContentLoaded", () => {
       $("ai-form").classList.remove("hidden");
       $("ai-book").classList.add("hidden");
       setMsg((p.combined ? "📎 " + input.files.length + " Dateien wurden zu einem PDF zusammengeheftet. " : "") +
+        (p.attachments ? "📎 " + p.attachments + " E-Mail-Anhang/-Anhänge wurden zusätzlich abgelegt. " : "") +
         "Vorschlag bereit – Felder korrigieren, dann bestätigen. Der Dateiname ist editierbar.");
     } catch (e) { setMsg("Fehler: " + e.message, true); }
     finally { btn.disabled = false; btn.textContent = "Auslesen & vorbefüllen"; }

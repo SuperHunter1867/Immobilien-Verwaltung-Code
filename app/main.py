@@ -22,10 +22,10 @@ from fastapi.staticfiles import StaticFiles
 from pypdf import PdfReader, PdfWriter
 from pydantic import BaseModel
 
-from db import CATEGORIES, get_connection, init_db
+from db import CATEGORIES, DATA_DIR, get_connection, init_db
 
 STATIC_DIR = Path(__file__).parent / "static"
-INBOX_DIR = Path(__file__).resolve().parent.parent / "data" / "inbox"
+INBOX_DIR = DATA_DIR / "inbox"
 
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
@@ -254,12 +254,29 @@ async def ai_extract(files: list[UploadFile] = File(...)):
         target.write_bytes(content)
 
     text = extract_text(target)
-    if not text:
+
+    attachments = []
+    if target.suffix.lower() == ".eml":
+        msg = email.message_from_bytes(target.read_bytes(), policy=policy.default)
+        for part in msg.iter_attachments():
+            fname = part.get_filename() or f"anhang-{len(attachments) + 1}"
+            data = part.get_payload(decode=True)
+            if data:
+                apath = INBOX_DIR / (
+                    datetime.now().strftime("%Y%m%d-%H%M%S") + "-anhang-"
+                    + sanitize_filename(Path(fname).stem) + Path(fname).suffix.lower()
+                )
+                apath.write_bytes(data)
+                attachments.append(apath)
+
+    if not text and not attachments:
         raise HTTPException(
             422,
             "Kein Text gefunden. Bei gescannten Dokumenten ohne Textebene wird "
             "bald die Bilderkennung ergaenzt. Bitte Datei pruefen.",
         )
+    if not text:
+        text = "(E-Mail ohne Text, nur mit Anhaengen)"
 
     prompt = build_prompt(text)
     proposal = None
@@ -341,6 +358,23 @@ async def ai_extract(files: list[UploadFile] = File(...)):
         proposal["preview"] = text[:500]
         proposal["combined"] = len(files) > 1
         proposal["suggested_filename"] = suggest_filename(proposal, target)
+
+        for apath in attachments:
+            conn.execute(
+                "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, "
+                "ai_status, parent_id) VALUES (?,?,?,?,?,?,?)",
+                (
+                    proposal["folder"],
+                    "Anhang",
+                    "Anhang: " + apath.name,
+                    str(apath),
+                    "",
+                    "draft",
+                    proposal["id"],
+                ),
+            )
+        conn.commit()
+        proposal["attachments"] = len(attachments)
         return proposal
     finally:
         conn.close()

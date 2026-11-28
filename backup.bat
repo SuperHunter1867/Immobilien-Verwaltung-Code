@@ -2,9 +2,14 @@
 title Immobilien-Manager - Sicherung auf USB-Stick
 cd /d "%~dp0"
 
+set "src=%USERPROFILE%\Immobilien-Manager-Daten"
+
 echo ============================================================
-echo  Immobilien-Manager - Sicherung der Datenbank auf USB-Stick
+echo  Immobilien-Manager - Sicherung auf USB-Stick
 echo ============================================================
+echo.
+echo Gesichert werden: Datenbank und alle Belege aus
+echo   %src%
 echo.
 
 set /p drive=Laufwerksbuchstabe des USB-Sticks eingeben (nur der Buchstabe, z. B. D): 
@@ -16,21 +21,22 @@ if not exist "%drive%:\" goto :error
 set target=%drive%:\Immobilien-Backup\%date:~-4%-%date:~3,2%-%date:~0,2%
 mkdir "%target%" >nul 2>nul
 
-if exist "data\immobilien.db" (
-  copy /y "data\immobilien.db" "%target%\" >nul
+if exist "%src%\immobilien.db" (
+  copy /y "%src%\immobilien.db" "%target%\" >nul
   echo [OK] Datenbank gesichert nach %target%\immobilien.db
 ) else (
-  echo [!] Keine Datenbank gefunden - bitte zuerst einmal die App starten und schliessen.
+  echo [!] Keine Datenbank gefunden unter: %src%\immobilien.db
+  echo     Bitte zuerst einmal die App starten und schliessen.
 )
 
-if exist "data\inbox" (
-  xcopy /e /i /y "data\inbox" "%target%\inbox" >nul
+if exist "%src%\inbox" (
+  xcopy /e /i /y "%src%\inbox" "%target%\inbox" >nul
   echo [OK] Belege aus dem KI-Eingang gesichert.
 )
 
 echo.
 echo Fertig! Die Sicherung liegt auf Laufwerk %drive%: im Ordner Immobilien-Backup
-echo (Jahr-Monat-Tag als Unterordner, z. B. fuer taegliche Sicherung geeignet.)
+echo (Unterordner mit Datum, z. B. fuer taegliche Sicherung geeignet.)
 echo.
 pause
 exit /b 0

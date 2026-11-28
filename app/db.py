@@ -1,16 +1,22 @@
-"""Datenbank-Layer: Schema-Initialisierung und Seed-Daten.
+"""Datenbank-Layer: Schema-Initialisierung, Migration und Seed-Daten.
 
-Ordner-Logik (Bebuchung der Belegkategorien):
+Ordner-Logik (Belegkategorien):
   00 Buchhaltung (Dashboard)   05 Mietverhaeltnisse / Mietakten
   01 Urkunden                  06 Rechnungen
   02 Objektdokumentation       07 Versicherungen
   03 Vorlagen & Formulare      08 Investmentdepot
   04 Ausschreibungen
+
+Die Daten liegen bewusst AUSSERHALB des Programmordners, damit Updates
+(Ordner loeschen / neues ZIP) Datenbank und Belege nie anfassen.
 """
+import shutil
 import sqlite3
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "immobilien.db"
+DATA_DIR = Path.home() / "Immobilien-Manager-Daten"
+DB_PATH = DATA_DIR / "immobilien.db"
+LEGACY_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS properties (
@@ -82,6 +88,7 @@ CREATE TABLE IF NOT EXISTS documents (
     amount     REAL,
     doc_date   TEXT,
     creditor   TEXT,
+    parent_id  INTEGER,
     created_at TEXT DEFAULT (datetime('now'))
 );
 
@@ -152,7 +159,16 @@ def get_connection() -> sqlite3.Connection:
 
 
 def init_db() -> None:
-    """Legt Tabellen an und befüllt Beispieldaten bei leerer Datenbank."""
+    """Legt Tabellen an, migriert alte Bestaende und befuellt Beispieldaten."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    legacy_db = LEGACY_DATA_DIR / "immobilien.db"
+    if not DB_PATH.exists() and legacy_db.exists():
+        shutil.copy2(legacy_db, DB_PATH)
+        legacy_inbox = LEGACY_DATA_DIR / "inbox"
+        if legacy_inbox.exists():
+            shutil.copytree(legacy_inbox, DATA_DIR / "inbox", dirs_exist_ok=True)
+
     conn = get_connection()
     conn.executescript(SCHEMA)
 
@@ -160,16 +176,23 @@ def init_db() -> None:
         ("amount", "REAL"),
         ("doc_date", "TEXT"),
         ("creditor", "TEXT"),
+        ("parent_id", "INTEGER"),
     ])
 
     if conn.execute("SELECT COUNT(*) FROM properties").fetchone()[0] == 0:
         conn.execute(
             "INSERT INTO properties (code, name, address, city) VALUES (?,?,?,?)",
-            ("IM01", "Musterimmobilie", "Musterweg 1", "Musterstadt"),
+            ("IM01", "EFH Goethestraße 4", "Goethe-Straße 4, OT Derben", "39317 Elbe-Parey"),
         )
         conn.execute(
             "INSERT INTO units (property_id, code, label, area_m2, status) VALUES (?,?,?,?,?)",
-            (1, "IM01-WE01", "Wohnung 1", 85.0, "frei"),
+            (1, "IM01-WE01", "Einfamilienhaus", None, "frei"),
+        )
+    else:
+        conn.execute(
+            "UPDATE properties SET name=?, address=?, city=? "
+            "WHERE code='IM01' AND address='Musterweg 1'",
+            ("EFH Goethestraße 4", "Goethe-Straße 4, OT Derben", "39317 Elbe-Parey"),
         )
     conn.commit()
     conn.close()
