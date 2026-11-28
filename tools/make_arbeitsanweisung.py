@@ -44,7 +44,7 @@ def esc(s):
 import re as _re
 
 def _upgrade_text(t: str) -> str:
-    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.6 · 28.11.2026")
+    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.7 · 28.11.2026")
 
     t = _re.sub(
         r"\(2\) Dateinamen-Schema:.*?mit Dominik sprechen\.",
@@ -75,6 +75,24 @@ def _upgrade_text(t: str) -> str:
         "(7) Physische Ablage (Windows-Explorer): UMGESETZT 28.11.2026")
     t = t.replace(
         "Bei gescannten Dokumenten ohne Textebene wird bald die Bilderkennung ergaenzt",
+    t = t.replace(
+        "UMGESETZT (v1.6): (a)",
+        "UMGESETZT (v1.7): Startdatei heisst 'Immobilien-Manager Starten.bat' (mit app/icon.ico); "
+        "einrichten.bat entfernt einmalig die Windows-Sicherheitswarnung (Unblock-File) und legt "
+        "eine Desktop-Verknuepfung mit Icon an. Startseite ohne Sidebar (start-mode am body): "
+        "Begruessung nach Tageszeit + 3 grosse Kacheln (Posteingang/Dashboard/Kontakte) + Dropdown "
+        "'Alle anderen Kapitel'. Posteingang: grosse Drop-Zone (Klick oder Drag&Drop, Auswahl startet "
+        "direkt), 'Verbuchungsvorschlag' als Formular-Ueberschrift, erkannter-Text-Block entfernt, "
+        "Zusammenfuegen-Panel nur noch Zusammenfuegen/Verwerfen. Farben: neutrales Graphit mit "
+        "Petrol-Akzenten statt Blau. 'Objekte & Einheiten' heisst 'Immobilienbestand' (Einheiten-"
+        "Tabelle + Button entfernt; Objektliste zeigt vermietet? + Miete/Monat). Vertrags-Seite aus "
+        "der Sidebar entfernt: Mietvertrag wird beim Mieter angelegt (Formular: Name + freie Einheit "
+        "+ Mieten + Kaution, erzeugt Mieter + Mietverhaeltnis mit Auto-Code); Mieteingang-Erfassung "
+        "und Zahlungstabelle liegen jetzt unter Mieter. Mieter-Detail: Nebenkosten-Stand (Voraus-"
+        "zahlungen vs. umlagefaehig + Differenz) und Unterlagen-Liste (Ordner 05, Titel enthaelt "
+        "Mietername) mit Oeffnen-Button. Steuerrelevante Belege werden beim Einpflegen zusaetzlich "
+        "nach Steuern/Belege-JJJJ kopiert. Dashboard-Jahresregler ab 2022 mit 'Gesamte Zeit'. "
+        "Vorher (v1.6): (a)", 1)
         "UMGESETZT (v1.6): (a) Namenskollision beim Einsortieren: eindeutige Pfade mit Suffix " 
         "-2/-3 statt FileExistsError (unique_path). (b) Zusammenfuegen-Frage inline im " 
         "Posteingang (combine-Panel mit 3 Buttons) statt Browser-Popup. (c) Dokument-Vorschau " 

@@ -30,7 +30,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -715,6 +715,17 @@ def approve_document(doc_id: int, body: DocumentApprove):
 
         audit(conn, f"Dokument {doc_id} eingepflegt: {body.title} -> Ordner {body.folder} "
                     f"({FOLDER_CODES.get(body.folder, body.folder)})")
+
+        # Steuerrelevante Belege zusaetzlich in den Steuer-Belege-Ordner kopieren
+        current_file = new_path if new_path else (Path(doc["file_path"]) if doc["file_path"] else None)
+        if body.steuerlich and current_file and current_file.exists():
+            year = (body.doc_date or datetime.now().strftime("%Y-%m-%d"))[:4]
+            tax_dir = DATA_DIR / "Steuern" / f"Belege-{year}"
+            tax_dir.mkdir(parents=True, exist_ok=True)
+            tax_dest = unique_path(tax_dir / current_file.name)
+            shutil.copy2(current_file, tax_dest)
+            audit(conn, f"Steuerrelevanter Beleg kopiert: {tax_dest.name} -> Steuern/Belege-{year}")
+
         conn.commit()
         return {"status": "approved", "lease": lease_info}
     finally:
@@ -1128,6 +1139,31 @@ def tenant_detail(tenant_id: int, year: str | None = None):
                     "expected": expected_monthly,
                 })
 
+        # Nebenkosten-Stand: Vorauszahlungen des Mieters vs. umlagefaehige Kosten seiner Einheit(en)
+        unit_ids = [l["unit_id"] for l in leases]
+        nk = None
+        if unit_ids:
+            qm = ",".join("?" for _ in unit_ids)
+            prepaid = conn.execute(
+                "SELECT COALESCE(SUM(p.amount),0) s FROM payments p "
+                "JOIN leases l ON l.id=p.lease_id WHERE l.tenant_id=? AND p.kind='Nebenkosten' "
+                "AND p.status != 'ruecklaeufig'", (tenant_id,),
+            ).fetchone()["s"]
+            uml = conn.execute(
+                "SELECT COALESCE(SUM(c.amount),0) s FROM costs c "
+                "WHERE c.category='Nebenkosten' AND (c.unit_id IN (" + qm + ") "
+                "OR c.unit_id IS NULL)", tuple(unit_ids),
+            ).fetchone()["s"]
+            # Objektkosten ohne unit_id nach Wohnflaeche zuteilen (anteilig an dieser Einheit)
+            nk = {"prepaid": prepaid, "allocated": uml}
+
+        # Unterlagen des Mieters (Ordner 05, Titel enthaelt den Namen)
+        docs = to_dicts(conn.execute(
+            "SELECT id, title, doc_date FROM documents WHERE folder='05' "
+            "AND ai_status='approved' AND title LIKE ? ORDER BY id DESC LIMIT 12",
+            ("%" + tenant["name"].split(",")[0].strip() + "%",),
+        ).fetchall())
+
         return {
             "tenant": dict(tenant),
             "year": y,
@@ -1135,6 +1171,8 @@ def tenant_detail(tenant_id: int, year: str | None = None):
             "payments": payments,
             "months": months,
             "expected_monthly": expected_monthly,
+            "nk": nk,
+            "documents": docs,
         }
     finally:
         conn.close()

@@ -64,6 +64,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   function showPage(name) {
+    document.body.classList.toggle("start-mode", name === "start");
     navButtons.forEach(b => b.classList.toggle("active", b.dataset.page === name));
     pages.forEach(s => s.classList.toggle("active", s.id === "page-" + name));
     loadPage(name);
@@ -79,7 +80,7 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (name === "objects") await loadObjects();
       else if (name === "rooms") await loadRooms();
       else if (name === "depot") await loadDepot();
-      else if (name === "tenants") await loadTenants();
+      else if (name === "tenants") { await loadTenants(); await loadLeases(); }
       else if (name === "leases") await loadLeases();
       else if (name === "tasks") await loadTasks();
       else if (name === "ai") { await refreshAiStatus(); await loadInboxWarning(); await fillAiPropertySelect(); }
@@ -92,34 +93,37 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ---------------------------------------------------------------- Startseite & Uhr
-  const START_TILES = [
-    ["ai", "\u2709", "Posteingang", "Unterlagen einwerfen \u2013 KI liest, du best\u00e4tigst", "big"],
-    ["dashboard", "\u2BC5", "Dashboard", "Zahlen & Fristen", "big"],
-    ["contacts", "\u2709", "Kontakte", "Handwerker, Beh\u00f6rden, Notar", "big"],
-    ["costs", "\u2B1F", "Rechnungen", "Belege & USt", "small"],
-    ["nk", "\u2691", "Nebenkosten", "Abrechnung & Zustellung", "small"],
-    ["objects", "\u2302", "Objekte & Einheiten", "Fl\u00e4chen per Klick", "small"],
-    ["tenants", "\u25D1", "Mieter", "Mietakten", "small"],
-    ["leases", "\u270E", "Vertr\u00e4ge", "Mietvertr\u00e4ge", "small"],
-    ["insurances", "\u26E8", "Versicherungen", "Policen", "small"],
-    ["depot", "\u25B3", "Depot", "Kapitalanlagen", "small"],
-    ["controlling", "\u25C6", "Controlling", "Rendite & Auslastung", "small"],
-    ["documents", "\u25A4", "Dokumente", "Alles Abgelegte", "small"],
-    ["audit", "\u25CF", "Protokoll", "\u00c4nderungen", "small"],
-    ["settings", "\u2699", "Einstellungen", "Ablage-Ordner", "small"],
+  const START_BIG = [
+    ["ai", "Posteingang", "Unterlagen einwerfen \u2013 die KI liest, du gibst frei"],
+    ["dashboard", "Dashboard", "Zahlen, Cashflow und Fristen"],
+    ["contacts", "Kontakte", "Handwerker, Behörden, Notare"],
   ];
   function renderStart() {
-    $("start-greeting").textContent = "Hallo Dominik \u2013 was möchtest du dir ansehen?";
+    const h = new Date().getHours();
+    const gruss = h < 11 ? "Guten Morgen" : h < 18 ? "Guten Tag" : "Guten Abend";
+    $("start-greeting").textContent = gruss + ", Dominik \u2013 was möchtest du tun?";
     const t = $("start-tiles"); t.innerHTML = "";
-    START_TILES.forEach(([page, icon, title, desc, size]) => {
+    START_BIG.forEach(([page, title, desc]) => {
       const b = document.createElement("button");
-      b.className = "tile " + size; b.dataset.goto = page;
-      b.innerHTML = "<span class='tile-icon'></span><span class='tile-title'></span><span class='tile-desc'></span>";
-      b.querySelector(".tile-icon").textContent = icon;
+      b.className = "tile big"; b.dataset.goto = page;
+      b.innerHTML = "<span class='tile-title'></span><span class='tile-desc'></span>";
       b.querySelector(".tile-title").textContent = title;
       b.querySelector(".tile-desc").textContent = desc;
       t.appendChild(b);
     });
+    const more = document.createElement("div");
+    more.className = "start-more";
+    more.innerHTML = "<label>Alle anderen Kapitel</label>";
+    const sel = document.createElement("select");
+    sel.innerHTML = '<option value="">\u2013 bitte w\u00e4hlen \u2013</option>' +
+      [["objects", "Immobilienbestand"], ["tenants", "Mieter"], ["costs", "Rechnungen"],
+       ["nk", "Nebenkosten"], ["insurances", "Versicherungen"], ["depot", "Depot"],
+       ["controlling", "Controlling"], ["tasks", "Aufgaben"], ["documents", "Dokumente"],
+       ["audit", "Protokoll"], ["settings", "Einstellungen"]]
+      .map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+    sel.addEventListener("change", () => { if (sel.value) showPage(sel.value); });
+    more.appendChild(sel);
+    t.appendChild(more);
   }
   renderStart();
 
@@ -134,7 +138,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---------------------------------------------------------------- Dashboard
   (function fillDashYears() {
     const sel = $("dash-year");
-    for (let y = new Date().getFullYear(); y >= new Date().getFullYear() - 8; y--) {
+    for (let y = new Date().getFullYear(); y >= 2022; y--) {
       const o = document.createElement("option"); o.value = y; o.textContent = y;
       sel.appendChild(o);
     }
@@ -257,25 +261,32 @@ document.addEventListener("DOMContentLoaded", () => {
   async function loadObjects() {
     cachedProperties = await api("/api/properties");
     cachedUnits = await api("/api/units");
+    const leases = await api("/api/leases");
+    const unitById = Object.fromEntries(cachedUnits.map(u => [u.id, u]));
+    const activeByProp = {};
+    leases.filter(l => l.status === "aktiv").forEach(l => {
+      const u = unitById[l.unit_id];
+      if (u) activeByProp[u.property_id] = (activeByProp[u.property_id] || 0) + (l.rent_net || 0) + (l.rent_nk || 0);
+    });
+    const leasedByProp = {};
+    cachedUnits.forEach(u => { if (u.status === "vermietet") leasedByProp[u.property_id] = true; });
     fill("tbl-properties", cachedProperties, [
-      r => r.code, r => r.name, r => r.address || "–", r => r.city || "–",
-      r => r.purchase_date || "–", r => r.purchase_price == null ? "–" : eur(r.purchase_price)
+      r => r.code,
+      r => r.name,
+      r => r.address || "\u2013",
+      r => leasedByProp[r.id] ? badge("vermietet", "green") : badge("frei", "blue"),
+      r => activeByProp[r.id] ? eur(activeByProp[r.id]) : "\u2013",
+      r => r.purchase_date || "\u2013",
+      r => r.purchase_price == null ? "\u2013" : eur(r.purchase_price)
     ]);
     const tbodyP = document.querySelector("#tbl-properties tbody");
     [...tbodyP.children].forEach((tr, i) => {
       const r = cachedProperties[i];
       if (!r) return;
       tr.style.cursor = "pointer";
-      tr.title = "Klicken: Flächen dieser Immobilie anzeigen/verbergen";
+      tr.title = "Klicken: Fl\u00e4chen dieser Immobilie anzeigen/verbergen";
       tr.addEventListener("click", () => toggleFlaechen(r, tr));
     });
-    const propById = Object.fromEntries(cachedProperties.map(p => [p.id, p]));
-    fill("tbl-units", cachedUnits, [
-      r => r.code, r => r.label,
-      r => (propById[r.property_id] || {}).code || r.property_id,
-      r => r.area_m2 == null ? "–" : num(r.area_m2),
-      r => statusBadge(r.status)
-    ]);
   }
 
   $("btn-show-prop-form").addEventListener("click", () => {
@@ -285,61 +296,6 @@ document.addEventListener("DOMContentLoaded", () => {
       const n = parseInt(last.replace(/\D/g, ""), 10) + 1;
       $("p-code").value = "IM" + String(n).padStart(2, "0");
     }
-  });
-
-  $("btn-show-unit-form").addEventListener("click", async () => {
-    $("form-unit").classList.toggle("hidden");
-    if ($("form-unit").classList.contains("hidden")) return;
-    const sel = $("u-property");
-    sel.innerHTML = "";
-    cachedProperties.forEach(p => {
-      const o = document.createElement("option");
-      o.value = p.id; o.textContent = p.code + " · " + p.name;
-      sel.appendChild(o);
-    });
-    if (cachedProperties.length) await suggestUnitCode();
-  });
-  $("u-property").addEventListener("change", suggestUnitCode);
-
-  async function suggestUnitCode() {
-    if (!$("u-property").value) return;
-    const nc = await api("/api/next-codes?property_id=" + $("u-property").value);
-    $("u-code").value = nc.unit;
-  }
-
-  $("form-property").addEventListener("submit", async e => {
-    e.preventDefault();
-    try {
-      await api("/api/properties", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: $("p-code").value, name: $("p-name").value,
-          address: $("p-address").value || null, city: $("p-city").value || null,
-          purchase_date: $("p-purchase_date").value || null,
-          purchase_price: $("p-purchase_price").value === "" ? null : parseFloat($("p-purchase_price").value)
-        })
-      });
-      $("form-property").classList.add("hidden");
-      $("form-property").reset();
-      await loadObjects();
-    } catch (err) { alert("Fehler: " + err.message); }
-  });
-
-  $("form-unit").addEventListener("submit", async e => {
-    e.preventDefault();
-    try {
-      await api("/api/units", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          property_id: parseInt($("u-property").value, 10),
-          code: $("u-code").value, label: $("u-label").value,
-          area_m2: $("u-area").value === "" ? null : parseFloat($("u-area").value)
-        })
-      });
-      $("form-unit").classList.add("hidden");
-      $("form-unit").reset();
-      await loadObjects();
-    } catch (err) { alert("Fehler: " + err.message); }
   });
 
   // ---------------------------------------------------------------- Mieter
@@ -366,15 +322,38 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   }
-  $("btn-show-tenant-form").addEventListener("click", () => $("form-tenant").classList.toggle("hidden"));
+  $("btn-show-tenant-form").addEventListener("click", async () => {
+    $("form-tenant").classList.toggle("hidden");
+    if ($("form-tenant").classList.contains("hidden")) return;
+    const units = await api("/api/units");
+    const sel = $("t-unit");
+    sel.innerHTML = "";
+    const free = units.filter(u => u.status === "frei");
+    if (!free.length) { const o = document.createElement("option"); o.textContent = "Keine freien Einheiten"; sel.appendChild(o); }
+    free.forEach(u => { const o = document.createElement("option"); o.value = u.id; o.textContent = u.code + " \u00b7 " + u.label; sel.appendChild(o); });
+  });
   $("form-tenant").addEventListener("submit", async e => {
     e.preventDefault();
     try {
-      await api("/api/tenants", {
+      const tenant = await api("/api/tenants", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: $("t-name").value, email: $("t-email").value || null,
           phone: $("t-phone").value || null
+        })
+      });
+      const nc = await api("/api/next-codes?property_id=" +
+        (await api("/api/units")).find(u => u.id == $("t-unit").value).property_id);
+      await api("/api/leases", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          unit_id: parseInt($("t-unit").value, 10),
+          tenant_id: tenant.id,
+          code: nc.lease,
+          start_date: $("t-start").value || null,
+          rent_net: $("t-rent_net").value === "" ? null : parseFloat($("t-rent_net").value),
+          rent_nk: $("t-rent_nk").value === "" ? null : parseFloat($("t-rent_nk").value),
+          deposit: $("t-deposit").value === "" ? null : parseFloat($("t-deposit").value)
         })
       });
       $("form-tenant").classList.add("hidden");
@@ -608,24 +587,30 @@ document.addEventListener("DOMContentLoaded", () => {
     $("ai-preview-box").innerHTML = "<span class='muted'>Keine Datei ausgew\u00e4hlt</span>";
   }
 
-  $("ai-file").addEventListener("change", () => {
-    const box = $("ai-preview-box");
-    const f = $("ai-file").files[0];
-    if (!f) { clearPreview(); $("ai-preview-panel").classList.add("hidden"); return; }
-    $("ai-preview-panel").classList.remove("hidden");
-    const url = URL.createObjectURL(f);
-    if (f.type === "application/pdf") {
-      box.innerHTML = "";
-      const fr = document.createElement("iframe");
-      fr.src = url; fr.className = "preview-frame";
-      box.appendChild(fr);
-    } else if (f.type.startsWith("image/")) {
-      box.innerHTML = "";
-      const im = document.createElement("img");
-      im.src = url; im.className = "preview-img";
-      box.appendChild(im);
+  $("ai-dropzone").addEventListener("click", () => $("ai-file").click());
+  $("ai-dropzone").addEventListener("dragover", e => { e.preventDefault(); $("ai-dropzone").classList.add("drag"); });
+  $("ai-dropzone").addEventListener("dragleave", () => $("ai-dropzone").classList.remove("drag"));
+  $("ai-dropzone").addEventListener("drop", e => {
+    e.preventDefault();
+    $("ai-dropzone").classList.remove("drag");
+    const dt = new DataTransfer();
+    [...e.dataTransfer.files].forEach(f => dt.items.add(f));
+    $("ai-file").files = dt.files;
+    $("ai-file").dispatchEvent(new Event("change"));
+  });
+
+  $("ai-file").addEventListener("change", async () => {
+    const files = [...$("ai-file").files];
+    const list = $("ai-filelist");
+    if (!files.length) { clearPreview(); return; }
+    list.textContent = files.map(f => f.name).join("  \u00b7  ");
+    if (files.length === 1) {
+      try { await processSingleFile(files[0]); }
+      catch (e) { setMsg("Fehler: " + e.message, true); }
     } else {
-      box.innerHTML = "<p class='muted'>" + f.name + " \u2013 keine Bild-/PDF-Vorschau. Der erkannte Text erscheint nach dem Auslesen im Formular.</p>";
+      combineFiles = files;
+      $("combine-count").textContent = String(files.length);
+      $("ai-combine-panel").classList.remove("hidden");
     }
   });
 
@@ -684,9 +669,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function proposalMsg(p, extra) {
-    return (p.combined ? "\u2709 Zusammengef\u00fcgt. " : "") +
-      (p.attachments ? "\u2709 " + p.attachments + " Anhang/Anh\u00e4nge zus\u00e4tzlich abgelegt. " : "") +
-      (extra || "") + "Felder korrigieren, dann \u201eEinpflegen\u201c. Der Dateiname ist editierbar.";
+    return (p.combined ? "\u2709 Zusammengefügt. " : "") +
+      (p.attachments ? "\u2709 " + p.attachments + " Anhang/Anhänge abgelegt. " : "") +
+      (extra || "");
   }
 
   async function processSingleFile(file) {
@@ -698,52 +683,15 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function processNextInQueue() {
-    const btn = $("ai-extract-btn");
-    if (!aiQueue.length) {
-      btn.disabled = false;
-      btn.textContent = "Auslesen & vorbef\u00fcllen";
-      setMsg("\u2714 Alle Dateien der Warteschlange sind bearbeitet.");
-      return;
-    }
+    if (!aiQueue.length) { setMsg("\u2714 Alle Dateien bearbeitet."); return; }
     const f = aiQueue.shift();
-    btn.disabled = true;
-    btn.textContent = "KI liest '" + f.name + "' ... (" + (aiQueue.length + 1) + " Datei(en) offen)";
-    try {
-      await processSingleFile(f);
-    } catch (e) {
-      setMsg("Fehler bei " + f.name + ": " + e.message, true);
-      btn.disabled = false;
-      btn.textContent = "Auslesen & vorbef\u00fcllen";
-    }
+    try { await processSingleFile(f); }
+    catch (e) { setMsg("Fehler bei " + f.name + ": " + e.message, true); }
   }
-
-  $("ai-extract-btn").addEventListener("click", async () => {
-    const input = $("ai-file");
-    setMsg("");
-    $("ai-form").classList.add("hidden");
-    if (!input.files.length) { setMsg("Bitte zuerst eine Datei ausw\u00e4hlen.", true); return; }
-    if (input.files.length === 1) {
-      const btn = $("ai-extract-btn");
-      btn.disabled = true;
-      btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
-      try { await processSingleFile(input.files[0]); }
-      catch (e) { setMsg("Fehler: " + e.message, true); }
-      finally { btn.disabled = false; btn.textContent = "Auslesen & vorbef\u00fcllen"; }
-      return;
-    }
-    combineFiles = [...input.files];
-    $("combine-count").textContent = String(combineFiles.length);
-    $("ai-combine-panel").classList.remove("hidden");
-    setMsg("Entscheide unten, wie die " + combineFiles.length + " Dateien verarbeitet werden.");
-  });
-
-  let combineFiles = [];
 
   $("btn-combine-yes").addEventListener("click", async () => {
     $("ai-combine-panel").classList.add("hidden");
-    const btn = $("ai-extract-btn");
-    btn.disabled = true;
-    btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
+    setMsg("KI liest aus ... (beim ersten Mal einige Minuten)");
     try {
       const fd = new FormData();
       combineFiles.forEach(f => fd.append("files", f));
@@ -751,20 +699,15 @@ document.addEventListener("DOMContentLoaded", () => {
       showProposal(p);
       setMsg(proposalMsg(p, ""));
     } catch (e) { setMsg("Fehler: " + e.message, true); }
-    finally { btn.disabled = false; btn.textContent = "Auslesen & vorbef\u00fcllen"; }
-  });
-
-  $("btn-combine-no").addEventListener("click", async () => {
-    $("ai-combine-panel").classList.add("hidden");
-    aiQueue = [...combineFiles];
-    await processNextInQueue();
   });
 
   $("btn-combine-cancel").addEventListener("click", () => {
     $("ai-combine-panel").classList.add("hidden");
     $("ai-file").value = "";
+    $("ai-filelist").textContent = "";
     combineFiles = [];
-    setMsg("Abgebrochen \u2013 nichts verarbeitet.");
+    clearPreview();
+    setMsg("Verworfen \u2013 nichts verarbeitet.");
   });
 
   $("ai-approve").addEventListener("click", async () => {
