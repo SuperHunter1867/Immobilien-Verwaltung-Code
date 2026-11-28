@@ -70,7 +70,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function loadPage(name) {
     try {
-      if (name === "contacts") await loadContacts();
+      if (name === "insurances") await loadInsurances();
+      else if (name === "audit") await loadProtokoll();
+      else if (name === "contacts") await loadContacts();
       if (name === "dashboard") await loadDashboard();
       else if (name === "controlling") await loadControlling();
       else if (name === "objects") await loadObjects();
@@ -269,7 +271,22 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---------------------------------------------------------------- Mieter
   async function loadTenants() {
     const rows = await api("/api/tenants");
-    fill("tbl-tenants", rows, [r => r.name, r => r.email || "–", r => r.phone || "–", r => r.iban || "–"]);
+    fill("tbl-tenants", rows, [
+      r => { const span = document.createElement("span"); span.className = "link-like"; span.textContent = r.name; return span; },
+      r => r.email || "–", r => r.phone || "–"
+    ]);
+    const tbody = document.querySelector("#tbl-tenants tbody");
+    rows.forEach((r, i) => {
+      const tr = tbody.children[i];
+      if (!tr) return;
+      const nameCell = tr.children[0]?.firstChild;
+      if (nameCell) {
+        nameCell.classList.add("link-like");
+        nameCell.style.cursor = "pointer";
+        nameCell.title = "Persönliches Dashboard anzeigen";
+        nameCell.addEventListener("click", () => openTenantDetail(r.id));
+      }
+    });
   }
   $("btn-show-tenant-form").addEventListener("click", () => $("form-tenant").classList.toggle("hidden"));
   $("form-tenant").addEventListener("submit", async e => {
@@ -279,7 +296,7 @@ document.addEventListener("DOMContentLoaded", () => {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: $("t-name").value, email: $("t-email").value || null,
-          phone: $("t-phone").value || null, iban: $("t-iban").value || null
+          phone: $("t-phone").value || null
         })
       });
       $("form-tenant").classList.add("hidden");
@@ -287,6 +304,50 @@ document.addEventListener("DOMContentLoaded", () => {
       await loadTenants();
     } catch (err) { alert("Fehler: " + err.message); }
   });
+
+  async function openTenantDetail(id) {
+    try {
+      const d = await api("/api/tenants/" + id + "/detail");
+      const modal = $("tenant-modal");
+      $("td-name").textContent = d.tenant.name;
+      const info = $("td-info");
+      info.innerHTML = "";
+      [
+        ["E-Mail", d.tenant.email], ["Telefon", d.tenant.phone],
+        ["Aktive Verträge", d.leases.filter(l => l.status === "aktiv").length],
+        ["Soll-Miete/Monat", eur(d.expected_monthly)],
+        ["Eingegangen " + (d.year || ""), eur(d.payments.reduce((a, p) => a + p.amount, 0))]
+      ].forEach(([label, value]) => {
+        const card = document.createElement("div");
+        card.className = "card small";
+        card.innerHTML = "<h3></h3><p></p>";
+        card.querySelector("h3").textContent = label;
+        card.querySelector("p").textContent = value;
+        info.appendChild(card);
+      });
+      const ul = $("td-months");
+      ul.innerHTML = "";
+      d.months.forEach(m => {
+        const cell = document.createElement("div");
+        cell.className = "month-cell " + (m.state === "future" ? "future" : m.state);
+        cell.textContent = ("JFMAMJJASOND")[m.month - 1];
+        cell.title = (m.state === "ok" ? "Mieteingang " : (m.state === "missing" ? "Fehlt: " : (m.state === "future" ? "kommt: " : ""))) +
+          (m.state === "ok" ? eur(m.received) : (m.state === "missing" ? eur(m.expected - (m.received || 0)) : ""));
+        ul.appendChild(cell);
+      });
+      fill("td-leases", d.leases, [
+        r => r.code, r => r.unit_code, r => r.start_date || "–", r => r.end_date || "–",
+        r => eur(r.rent_net), r => eur(r.rent_nk), r => statusBadge(r.status)
+      ]);
+      fill("td-payments", d.payments, [
+        r => r.buchungs_id || "–", r => r.date, r => r.bereich || "Vermietung",
+        r => r.kind || "–", r => r.zahler || "–", r => r.fuer_monat || "–",
+        r => eur(r.amount), r => statusBadge(r.status)
+      ]);
+      modal.classList.remove("hidden");
+    } catch (e) { alert("Fehler: " + e.message); }
+  }
+  $("td-close").addEventListener("click", () => $("tenant-modal").classList.add("hidden"));
 
   // ---------------------------------------------------------------- Verträge & Zahlungen
   async function loadLeases() {
@@ -789,6 +850,35 @@ document.addEventListener("DOMContentLoaded", () => {
       r => r.creditor || "–", r => r.amount == null ? "–" : eur(r.amount),
       r => r.doc_date || "–", r => statusBadge(r.ai_status)
     ]);
+  }
+
+  async function loadInsurances() {
+    const rows = await api("/api/insurances");
+    fill("tbl-insurances", rows, [
+      r => statusBadge(r.status), r => r.company, r => r.art || "–", r => r.nummer || "–",
+      r => (r.property_code || "–"), r => r.start_date || "–", r => r.end_date || "–",
+      r => r.praemie == null ? "–" : eur(r.praemie), r => r.zahlungsweise || "–", r => r.notes || "–"
+    ]);
+    const tbody = document.querySelector("#tbl-insurances tbody");
+    rows.forEach((r, i) => {
+      const tr = tbody.children[i];
+      if (!tr) return;
+      const td = document.createElement("td");
+      const del = document.createElement("button");
+      del.className = "del"; del.textContent = "🗑";
+      del.addEventListener("click", async () => {
+        if (!confirm("Versicherung löschen?")) return;
+        await api("/api/insurances/" + r.id, { method: "DELETE" });
+        await loadInsurances();
+      });
+      td.appendChild(del);
+      tr.appendChild(td);
+    });
+  }
+
+  async function loadProtokoll() {
+    const rows = await api("/api/audit");
+    fill("tbl-audit", rows, [r => r.ts, r => r.what]);
   }
 
   showPage("dashboard");

@@ -164,6 +164,21 @@ CREATE TABLE IF NOT EXISTS contacts (
     created_at TEXT DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS insurances (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    company      TEXT NOT NULL,                 -- Versicherer
+    art          TEXT,                          -- Wohngebäude, Rechtsschutz ...
+    nummer       TEXT,                          -- Versicherungsnummer
+    property_id  INTEGER REFERENCES properties(id),
+    start_date   TEXT,
+    end_date     TEXT,                          -- Zeitraum / Laufzeit
+    praemie      REAL,                          -- Jahresprämie
+    zahlungsweise TEXT,                         -- jährlich / halbjährlich / monatlich
+    status       TEXT NOT NULL DEFAULT 'aktiv', -- aktiv / erloschen
+    notes        TEXT,
+    created_at   TEXT DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS tasks (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     title     TEXT NOT NULL,
@@ -285,6 +300,17 @@ def init_db() -> None:
         conn.executemany(
             "INSERT INTO depot (name, isin, anzahl, buchungsdatum, kaufwert, kurs, "
             "aktueller_wert, stand_per, bemerkung) VALUES (?,?,?,?,?,?,?,?,?)", depot_seed
+        )
+
+    if conn.execute("SELECT COUNT(*) FROM insurances").fetchone()[0] == 0:
+        conn.executemany(
+            "INSERT INTO insurances (company, art, nummer, property_id, status, notes) "
+            "VALUES (?,?,?,?,?,?)",
+            [
+                ("Allianz Versicherungs-AG", "Wohngebäude", "AS-61982331", 1, "aktiv", ""),
+                ("ARAG SE", None, None, 1, "aktiv", ""),
+                ("ARAG SE", None, None, 1, "erloschen", "früheres Vertragsverhältnis"),
+            ],
         )
 
     if conn.execute("SELECT COUNT(*) FROM tenants").fetchone()[0] == 0:

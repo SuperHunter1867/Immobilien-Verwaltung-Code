@@ -17,6 +17,8 @@
     <button data-page="objects">🏠 Objekte &amp; Einheiten</button>
     <button data-page="rooms">📐 Flächen</button>
     <button data-page="tenants">👤 Mieter</button>
+    <button data-page="insurances">🛡 Versicherungen</button>
+    <button data-page="audit">📜 Protokoll</button>
     <button data-page="leases">📝 Verträge</button>
     <button data-page="tasks">✅ Aufgaben</button>
     <button data-page="contacts">📇 Kontakte</button>
@@ -28,6 +30,7 @@
     <button data-page="depot">🏦 Depot (08)</button>
     <div class="nav-group">Archiv</div>
     <button data-page="documents">🗂️ Dokumente</button>
+    <button data-page="audit">📜 Protokoll</button>
   </nav>
   <div class="sidebar-footer">🔒 100 % lokal · keine Cloud</div>
 </aside>
@@ -115,13 +118,13 @@
         <label>Name<input id="t-name" required></label>
         <label>E-Mail<input type="email" id="t-email"></label>
         <label>Telefon<input id="t-phone"></label>
-        <label>IBAN<input id="t-iban"></label>
+        
       </div>
       <div class="actions"><button type="submit" class="btn primary">Mieter speichern</button></div>
     </form>
     <div class="table-wrap">
       <table id="tbl-tenants">
-        <thead><tr><th>Name</th><th>E-Mail</th><th>Telefon</th><th>IBAN</th></tr></thead>
+        <thead><tr><th>Name</th><th>E-Mail</th><th>Telefon</th><th>Verträge</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -371,6 +374,67 @@
       </table>
     </div>
   </section>
+
+  <section id="page-insurances" class="page">
+    <div class="page-head"><h1>Versicherungen (Ordner 07)</h1>
+      <button class="btn primary" id="btn-show-insurance-form">＋ Versicherung</button>
+    </div>
+    <div class="cards" id="ins-kpis"></div>
+    <form id="form-insurance" class="form-panel hidden">
+      <h3>Versicherung erfassen</h3>
+      <div class="grid">
+        <label>Gesellschaft<input id="i-company" required placeholder="Allianz Versicherungs-AG"></label>
+        <label>Art<input id="i-art" placeholder="Wohngebäude, Rechtsschutz ..."></label>
+        <label>Nummer<input id="i-nummer" placeholder="AS-61982331"></label>
+        <label>Objekt<select id="i-property"></select></label>
+        <label>Beginn<input type="date" id="i-start"></label>
+        <label>Ende / Laufzeit<input type="date" id="i-end"></label>
+        <label>Prämie / Jahr (EUR)<input type="number" step="0.01" id="i-praemie"></label>
+        <label>Zahlungsweise<select id="i-zahlungsweise">
+          <option>jährlich</option><option>halbjährlich</option><option>monatlich</option>
+        </select></label>
+        <label>Status<select id="i-status">
+          <option>aktiv</option><option>erloschen</option>
+        </select></label>
+        <label>Bemerkung<input id="i-notes"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Versicherung speichern</button></div>
+    </form>
+    <div class="table-wrap">
+      <table id="tbl-insurances">
+        <thead><tr><th>Status</th><th>Gesellschaft</th><th>Art</th><th>Nummer</th><th>Objekt</th><th>von</th><th>bis</th><th>Prämie/Jahr</th><th>Zahlweise</th><th>Bemerkung</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="page-protokoll" class="page">
+    <div class="page-head"><h1>Änderungsprotokoll</h1></div>
+    <p class="hint">Jede Buchung, Umbuchung und jedes Ereignis wird hier dokumentiert. (Fortlaufend – die Einrichtung wird nicht protokolliert.)</p>
+    <div class="table-wrap">
+      <table id="tbl-audit">
+        <thead><tr><th>Zeitpunkt</th><th>Ereignis</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Mieter-Detail (persönliches Dashboard) -->
+  <div id="tenant-modal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="td-name"></h2>
+        <button class="btn secondary" id="td-close">✕ Schließen</button>
+      </div>
+      <div id="td-info" class="grid"></div>
+      <h3 class="sub-head">Mietverhältnisse</h3>
+      <div class="table-wrap"><table id="td-leases"><thead><tr><th>Code</th><th>Einheit</th><th>Beginn</th><th>Ende</th><th>Kaltmiete</th><th>NK</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+      <h3 class="sub-head">Mieteingänge <span id="td-year-wrap" class="muted">(Jahr <select id="td-year" class="inline-select"></select>)</span></h3>
+      <div id="td-months" class="months-grid"></div>
+      <h3 class="sub-head">Alle Zahlungen</h3>
+      <div class="table-wrap"><table id="td-payments"><thead><tr><th>Buchung</th><th>Datum</th><th>Bereich</th><th>Art</th><th>Zahler</th><th>Für Monat</th><th>Betrag</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </div>
 
   <section id="page-documents" class="page">
     <div class="page-head"><h1>Dokumente (Ordner 00–08)</h1></div>

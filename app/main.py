@@ -619,6 +619,127 @@ def delete_depot_entry(entry_id: int):
         conn.close()
 
 
+# ---------------------------------------------------------------- Versicherungen
+@app.get("/api/insurances")
+def list_insurances():
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT i.*, p.code AS property_code FROM insurances i "
+            "LEFT JOIN properties p ON p.id = i.property_id "
+            "ORDER BY i.status, i.company"
+        ).fetchall()
+        return to_dicts(rows)
+    finally:
+        conn.close()
+
+
+class InsuranceIn(BaseModel):
+    company: str
+    art: str | None = None
+    nummer: str | None = None
+    property_id: int | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    praemie: float | None = None
+    zahlungsweise: str | None = None
+    status: str = "aktiv"
+    notes: str | None = None
+
+
+@app.post("/api/insurances", status_code=201)
+def create_insurance(i: InsuranceIn):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO insurances (company, art, nummer, property_id, start_date, "
+            "end_date, praemie, zahlungsweise, status, notes) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (i.company, i.art, i.nummer, i.property_id, i.start_date,
+             i.end_date, i.praemie, i.zahlungsweise, i.status, i.notes),
+        )
+        audit(conn, f"Versicherung angelegt: {i.company} ({i.art or ''}, {i.status})")
+        conn.commit()
+        return {"id": cur.lastrowid}
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.delete("/api/insurances/{ins_id}")
+def delete_insurance(ins_id: int):
+    conn = get_connection()
+    try:
+        cur = conn.execute("DELETE FROM insurances WHERE id=?", (ins_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Versicherung nicht gefunden")
+        conn.commit()
+        return {"status": "deleted"}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Mieter-Detail
+@app.get("/api/tenants/{tenant_id}/detail")
+def tenant_detail(tenant_id: int, year: str | None = None):
+    y = year or datetime.now().strftime("%Y")
+    conn = get_connection()
+    try:
+        tenant = conn.execute("SELECT * FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+        if tenant is None:
+            raise HTTPException(404, "Mieter nicht gefunden")
+        leases = to_dicts(conn.execute(
+            "SELECT l.*, u.code AS unit_code FROM leases l "
+            "JOIN units u ON u.id = l.unit_id WHERE l.tenant_id=? ORDER BY l.start_date",
+            (tenant_id,),
+        ).fetchall())
+        payments = to_dicts(conn.execute(
+            "SELECT p.* FROM payments p JOIN leases l ON l.id=p.lease_id "
+            "WHERE l.tenant_id=? ORDER BY p.date DESC", (tenant_id,),
+        ).fetchall())
+
+        current_lease = next((l for l in leases if l["status"] == "aktiv"), None)
+        expected_monthly = 0.0
+        if current_lease:
+            expected_monthly = (current_lease["rent_net"] or 0) + (current_lease["rent_nk"] or 0)
+
+        received = {}
+        for p in payments:
+            if p["status"] != "ruecklaeufig" and substr_year(p["date"]) == y:
+                m = int(p["date"][5:7])
+                received[m] = received.get(m, 0) + p["amount"]
+
+        months = []
+        now = datetime.now()
+        for m in range(1, 13):
+            if int(y) > now.year or (int(y) == now.year and m > now.month):
+                months.append({"month": m, "state": "future"})
+            else:
+                got = received.get(m, 0)
+                months.append({
+                    "month": m,
+                    "state": "ok" if got >= expected_monthly - 0.01 and expected_monthly > 0 else "missing",
+                    "received": got,
+                    "expected": expected_monthly,
+                })
+
+        return {
+            "tenant": dict(tenant),
+            "year": y,
+            "leases": leases,
+            "payments": payments,
+            "months": months,
+            "expected_monthly": expected_monthly,
+        }
+    finally:
+        conn.close()
+
+
+def substr_year(d: str) -> str:
+    return (d or "")[:4]
+
+
 # ---------------------------------------------------------------- Änderungsprotokoll
 @app.get("/api/audit")
 def get_audit():
