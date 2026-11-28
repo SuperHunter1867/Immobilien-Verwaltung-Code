@@ -70,6 +70,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function loadPage(name) {
     try {
+      if (name === "contacts") await loadContacts();
       if (name === "dashboard") await loadDashboard();
       else if (name === "controlling") await loadControlling();
       else if (name === "objects") await loadObjects();
@@ -424,6 +425,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const aiMessage = $("ai-message");
   let currentDocId = null;
+  let currentSuggestedName = "";
 
   function setMsg(text, isError) {
     aiMessage.textContent = text || "";
@@ -451,7 +453,7 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
     try {
       const fd = new FormData();
-      fd.append("file", input.files[0]);
+      [...input.files].forEach(f => fd.append("files", f));
       const p = await api("/api/ai/extract", { method: "POST", body: fd });
       currentDocId = p.id;
       folderSelect.value = p.folder;
@@ -460,10 +462,13 @@ document.addEventListener("DOMContentLoaded", () => {
       $("f-creditor").value = p.creditor || "";
       $("f-amount").value = p.amount == null ? "" : p.amount;
       $("f-doc_date").value = p.doc_date || "";
+      currentSuggestedName = p.suggested_filename || "";
+      $("f-filename").value = currentSuggestedName;
       $("f-preview").textContent = p.preview || "";
       $("ai-form").classList.remove("hidden");
       $("ai-book").classList.add("hidden");
-      setMsg("Vorschlag bereit. Bitte prüfen – Felder korrigieren, dann bestätigen.");
+      setMsg((p.combined ? "📎 " + input.files.length + " Dateien wurden zu einem PDF zusammengeheftet. " : "") +
+        "Vorschlag bereit – Felder korrigieren, dann bestätigen. Der Dateiname ist editierbar.");
     } catch (e) { setMsg("Fehler: " + e.message, true); }
     finally { btn.disabled = false; btn.textContent = "Auslesen & vorbefüllen"; }
   });
@@ -479,7 +484,8 @@ document.addEventListener("DOMContentLoaded", () => {
           title: $("f-title").value,
           creditor: $("f-creditor").value || null,
           amount: $("f-amount").value === "" ? null : parseFloat($("f-amount").value),
-          doc_date: $("f-doc_date").value || null
+          doc_date: $("f-doc_date").value || null,
+          filename: $("f-filename").value || null
         })
       });
       if (folderSelect.value === "06") $("ai-book").classList.remove("hidden");
@@ -590,6 +596,53 @@ document.addEventListener("DOMContentLoaded", () => {
     $("nk-sum").textContent = "Gesamt: Vorauszahlungen " + eur(totalPre) + " · umlagefähig " + eur(totalAlloc) + " · Differenz " + eur(totalPre - totalAlloc);
   }
   $("btn-nk-calc").addEventListener("click", calcNk);
+
+  // ---------------------------------------------------------------- Kontakte
+  async function loadContacts() {
+    const kind = $("contact-kind").value;
+    const rows = await api("/api/contacts" + (kind ? "?kind=" + encodeURIComponent(kind) : ""));
+    fill("tbl-contacts", rows, [
+      r => r.kind, r => r.name, r => r.company || "–", r => r.email || "–",
+      r => r.phone || "–",
+      r => [r.street, [r.zip, r.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "–",
+      r => r.notes || "–"
+    ]);
+    const tbody = document.querySelector("#tbl-contacts tbody");
+    rows.forEach((r, i) => {
+      const tr = tbody.children[i];
+      if (!tr) return;
+      const td = document.createElement("td");
+      const del = document.createElement("button");
+      del.className = "del"; del.textContent = "🗑";
+      del.addEventListener("click", async () => {
+        if (!confirm("Kontakt löschen?")) return;
+        await api("/api/contacts/" + r.id, { method: "DELETE" });
+        await loadContacts();
+      });
+      td.appendChild(del);
+      tr.appendChild(td);
+    });
+  }
+  $("contact-kind").addEventListener("change", loadContacts);
+  $("btn-show-contact-form").addEventListener("click", () => $("form-contact").classList.toggle("hidden"));
+  $("form-contact").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/contacts", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: $("ct-kind").value, name: $("ct-name").value,
+          company: $("ct-company").value || null, email: $("ct-email").value || null,
+          phone: $("ct-phone").value || null, street: $("ct-street").value || null,
+          zip: $("ct-zip").value || null, city: $("ct-city").value || null,
+          notes: $("ct-notes").value || null
+        })
+      });
+      $("form-contact").classList.add("hidden");
+      $("form-contact").reset();
+      await loadContacts();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
 
   // ---------------------------------------------------------------- Dokumente
   async function loadDocuments() {

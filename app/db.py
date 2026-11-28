@@ -99,6 +99,20 @@ CREATE TABLE IF NOT EXISTS costs (
     created_at   TEXT DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS contacts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT NOT NULL DEFAULT 'Sonstiges',  -- Handwerker / Firma / Behoerde / Versicherung / Notar
+    name       TEXT NOT NULL,
+    company    TEXT,
+    email      TEXT,
+    phone      TEXT,
+    street     TEXT,
+    zip        TEXT,
+    city       TEXT,
+    notes      TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS tasks (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     title     TEXT NOT NULL,

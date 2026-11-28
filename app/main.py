@@ -8,16 +8,18 @@ Ordner-Logik der Belegkategorien:
   03 Vorlagen      04 Ausschreibungen   05 Mietverhaeltnisse
   06 Rechnungen    07 Versicherungen    08 Investmentdepot
 """
+import email
 import json
 import re
 from datetime import datetime
+from email import policy
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from pydantic import BaseModel
 
 from db import CATEGORIES, get_connection, init_db
@@ -92,11 +94,62 @@ def ai_status():
     }
 
 
+def sanitize_filename(name: str) -> str:
+    name = re.sub(r'[\\/:*?"<>|]+', "-", name).strip(". -")
+    return (name[:80] or "dokument").strip()
+
+
+def combine_to_pdf(paths: list, out_path: Path) -> Path:
+    """Heftet mehrere PDFs/Bilder zu EINEM PDF zusammen (z. B. Vorder-/Rueckseite einer Urkunde)."""
+    writer = PdfWriter()
+    tmp_files = []
+    for p in paths:
+        if p.suffix.lower() == ".pdf":
+            for page in PdfReader(str(p)).pages:
+                writer.add_page(page)
+        else:
+            from PIL import Image
+            img = Image.open(p).convert("RGB")
+            tmp = out_path.parent / (out_path.stem + f"-img-{p.stem}.pdf")
+            img.save(tmp, "PDF", resolution=150)
+            tmp_files.append(tmp)
+            for page in PdfReader(str(tmp)).pages:
+                writer.add_page(page)
+    with open(out_path, "wb") as f:
+        writer.write(f)
+    for t in tmp_files:
+        t.unlink(missing_ok=True)
+    return out_path
+
+
 def extract_text(file_path: Path) -> str:
     suffix = file_path.suffix.lower()
     if suffix == ".pdf":
         reader = PdfReader(str(file_path))
         return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    if suffix == ".eml":
+        msg = email.message_from_bytes(file_path.read_bytes(), policy=policy.default)
+        lines = [
+            f"Betreff: {msg['Subject']}",
+            f"Von: {msg['From']}",
+            f"Datum: {msg['Date']}",
+            "",
+        ]
+        body = msg.get_body(preferencelist=("plain",))
+        if body is not None:
+            lines.append(body.get_content())
+        return "\n".join(lines).strip()
+    if suffix == ".msg":
+        try:
+            import extract_msg
+            m = extract_msg.Message(str(file_path))
+            return f"Betreff: {m.subject}\nVon: {m.sender}\nDatum: {m.date}\n\n{m.body}".strip()
+        except ImportError:
+            raise HTTPException(
+                422,
+                ".msg-Dateien benoetigen das Paket extract-msg. Bitte alternativ die E-Mail "
+                "aus Outlook als .eml herunterladen (Outlook Web: Herunterladen) oder als PDF drucken.",
+            )
     if suffix in (".txt", ".md", ".csv"):
         return file_path.read_text(encoding="utf-8", errors="ignore").strip()
     if suffix in (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"):
@@ -171,7 +224,7 @@ def parse_ai_json(content: str) -> dict:
 
 
 @app.post("/api/ai/extract")
-async def ai_extract(file: UploadFile = File(...)):
+async def ai_extract(files: list[UploadFile] = File(...)):
     if not ollama_running():
         raise HTTPException(
             503,
@@ -179,13 +232,28 @@ async def ai_extract(file: UploadFile = File(...)):
             "und das Modell laden: ollama pull llama3.2:3b",
         )
 
-    suffix = Path(file.filename or "datei").suffix.lower() or ".pdf"
-    safe_name = datetime.now().strftime("%Y%m%d-%H%M%S") + suffix
-    file_path = INBOX_DIR / safe_name
-    content = await file.read()
-    file_path.write_bytes(content)
+    if len(files) > 1:
+        saved = []
+        for f in files:
+            suffix = Path(f.filename or "datei").suffix.lower() or ".pdf"
+            tmp = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + f"-part{len(saved)}" + suffix)
+            tmp.write_bytes(await f.read())
+            saved.append(tmp)
+        combined_name = "combined-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".pdf"
+        combined_path = INBOX_DIR / combined_name
+        combine_to_pdf(saved, combined_path)
+        for s in saved:
+            s.unlink()
+        target = combined_path
+    else:
+        file = files[0]
+        suffix = Path(file.filename or "datei").suffix.lower() or ".pdf"
+        safe_name = datetime.now().strftime("%Y%m%d-%H%M%S") + suffix
+        target = INBOX_DIR / safe_name
+        content = await file.read()
+        target.write_bytes(content)
 
-    text = extract_text(file_path)
+    text = extract_text(target)
     if not text:
         raise HTTPException(
             422,
@@ -259,7 +327,7 @@ async def ai_extract(file: UploadFile = File(...)):
                 proposal["folder"],
                 proposal["doc_type"],
                 proposal["title"],
-                str(file_path),
+                str(target),
                 text,
                 "draft",
                 proposal["amount"],
@@ -271,9 +339,23 @@ async def ai_extract(file: UploadFile = File(...)):
         proposal["id"] = cur.lastrowid
         proposal["folder_label"] = FOLDER_CODES[proposal["folder"]]
         proposal["preview"] = text[:500]
+        proposal["combined"] = len(files) > 1
+        proposal["suggested_filename"] = suggest_filename(proposal, target)
         return proposal
     finally:
         conn.close()
+
+
+def suggest_filename(proposal: dict, file_path: Path) -> str:
+    """Dateinamen-Schema: Ordner_Typ_Datum_Titel"""
+    slug = lambda s: re.sub(r"[^A-Za-z0-9]+", "-", s or "").strip("-")[:40]
+    base = "_".join([
+        proposal["folder"],
+        slug(proposal["doc_type"]) or "Dokument",
+        proposal["doc_date"] or datetime.now().strftime("%Y-%m-%d"),
+        slug(proposal["title"]) or "unbenannt",
+    ])
+    return sanitize_filename(base)
 
 
 class DocumentApprove(BaseModel):
@@ -283,6 +365,7 @@ class DocumentApprove(BaseModel):
     creditor: str | None = None
     amount: float | None = None
     doc_date: str | None = None
+    filename: str | None = None
 
 
 @app.patch("/api/documents/{doc_id}/approve")
@@ -291,11 +374,34 @@ def approve_document(doc_id: int, body: DocumentApprove):
         raise HTTPException(400, "Unbekannter Ordner-Code")
     conn = get_connection()
     try:
+        doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if doc is None:
+            raise HTTPException(404, "Dokument nicht gefunden")
+
+        new_path = None
+        if body.filename:
+            old_path = Path(doc["file_path"]) if doc["file_path"] else None
+            if old_path and old_path.exists():
+                candidate = old_path.parent / (sanitize_filename(body.filename) + old_path.suffix)
+                if candidate != old_path:
+                    n = 2
+                    while candidate.exists():
+                        candidate = old_path.parent / f"{sanitize_filename(body.filename)}-{n}{old_path.suffix}"
+                        n += 1
+                    old_path.rename(candidate)
+                    new_path = candidate
+
         cur = conn.execute(
             "UPDATE documents SET folder=?, doc_type=?, title=?, creditor=?, amount=?, "
-            "doc_date=?, ai_status='approved' WHERE id=?",
-            (body.folder, body.doc_type, body.title, body.creditor, body.amount,
-             body.doc_date, doc_id),
+            "doc_date=?, ai_status='approved'"
+            + (", file_path=?" if new_path else "")
+            + " WHERE id=?",
+            (
+                body.folder, body.doc_type, body.title, body.creditor, body.amount,
+                body.doc_date,
+                *([str(new_path)] if new_path else []),
+                doc_id,
+            ),
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Dokument nicht gefunden")
@@ -900,6 +1006,68 @@ def delete_task(task_id: int):
         cur = conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
         if cur.rowcount == 0:
             raise HTTPException(404, "Aufgabe nicht gefunden")
+        conn.commit()
+        return {"status": "deleted"}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Kontakte
+CONTACT_KINDS = ["Handwerker", "Firma", "Behörde", "Versicherung", "Notar", "Verwalter", "Sonstiges"]
+
+
+@app.get("/api/contacts")
+def list_contacts(kind: str | None = None):
+    conn = get_connection()
+    try:
+        if kind:
+            rows = conn.execute("SELECT * FROM contacts WHERE kind=? ORDER BY name", (kind,)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM contacts ORDER BY kind, name").fetchall()
+        return to_dicts(rows)
+    finally:
+        conn.close()
+
+
+class ContactIn(BaseModel):
+    kind: str = "Sonstiges"
+    name: str
+    company: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    street: str | None = None
+    zip: str | None = None
+    city: str | None = None
+    notes: str | None = None
+
+
+@app.post("/api/contacts", status_code=201)
+def create_contact(c: ContactIn):
+    if c.kind not in CONTACT_KINDS:
+        raise HTTPException(400, "Unbekannte Kontaktart")
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO contacts (kind, name, company, email, phone, street, zip, city, notes) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (c.kind, c.name, c.company, c.email, c.phone, c.street, c.zip, c.city, c.notes),
+        )
+        conn.commit()
+        return {"id": cur.lastrowid}
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.delete("/api/contacts/{contact_id}")
+def delete_contact(contact_id: int):
+    conn = get_connection()
+    try:
+        cur = conn.execute("DELETE FROM contacts WHERE id=?", (contact_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Kontakt nicht gefunden")
         conn.commit()
         return {"status": "deleted"}
     finally:
