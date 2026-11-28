@@ -30,7 +30,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.4.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -96,6 +96,18 @@ def ai_status():
         "ollama_version": ollama_version(),
         "app_version": APP_VERSION,
     }
+
+
+def unique_path(p: Path) -> Path:
+    """Haengt bei Namenskollision -2, -3 ... an, statt zu ueberschreiben oder abzubrechen."""
+    if not p.exists():
+        return p
+    n = 2
+    while True:
+        cand = p.with_name(f"{p.stem}-{n}{p.suffix}")
+        if not cand.exists():
+            return cand
+        n += 1
 
 
 def sanitize_filename(name: str) -> str:
@@ -465,7 +477,8 @@ def _process_target(target: Path, n_files: int) -> dict:
         dest_dir = DATA_DIR / FOLDER_LABELS.get(proposal["folder"], proposal["folder"])
         dest_dir.mkdir(parents=True, exist_ok=True)
         final_name = sanitize_filename(suggest_filename(proposal, target)) + target.suffix
-        final_path = dest_dir / final_name
+        final_path = unique_path(dest_dir / final_name)
+        final_name = final_path.name
         if target.exists() and final_path != target:
             target.rename(final_path)
             target = final_path
@@ -596,6 +609,24 @@ class DocumentApprove(BaseModel):
     steuerlich: bool = False
     nk_relevant: bool = False
     property_id: int | None = None
+    mieter_name: str | None = None
+    mieter_neu: bool = False
+    unit_id: int | None = None
+
+
+def _lease_code_for(conn, property_id: int) -> str:
+    prop = conn.execute("SELECT code FROM properties WHERE id=?", (property_id,)).fetchone()
+    if prop is None:
+        raise HTTPException(404, "Objekt nicht gefunden")
+    nums = []
+    for r in conn.execute(
+        "SELECT l.code c FROM leases l JOIN units u ON u.id=l.unit_id WHERE u.property_id=?",
+        (property_id,),
+    ):
+        m = re.match(rf"^{re.escape(prop['code'])}-MV(\d+)$", r["c"] or "")
+        if m:
+            nums.append(int(m.group(1)))
+    return f"{prop['code']}-MV{max(nums) + 1 if nums else 1:02d}"
 
 
 @app.patch("/api/documents/{doc_id}/approve")
@@ -652,10 +683,40 @@ def approve_document(doc_id: int, body: DocumentApprove):
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Dokument nicht gefunden")
+
+        # Mietvertrag-Einreichung: neuen Mieter + Mietverhaeltnis anlegen (nach Rueckfrage)
+        lease_info = None
+        if body.mieter_name and body.unit_id:
+            if body.mieter_neu:
+                tcur = conn.execute(
+                    "INSERT INTO tenants (name) VALUES (?)", (body.mieter_name,)
+                )
+                tenant_id = tcur.lastrowid
+            else:
+                trow = conn.execute(
+                    "SELECT id FROM tenants WHERE name=?", (body.mieter_name,)
+                ).fetchone()
+                if trow is None:
+                    raise HTTPException(404, "Mieter nicht gefunden: " + body.mieter_name)
+                tenant_id = trow["id"]
+            unit = conn.execute("SELECT * FROM units WHERE id=?", (body.unit_id,)).fetchone()
+            if unit is None:
+                raise HTTPException(404, "Einheit nicht gefunden")
+            code = _lease_code_for(conn, unit["property_id"])
+            conn.execute(
+                "INSERT INTO leases (unit_id, tenant_id, code, start_date, status) "
+                "VALUES (?,?,?,?, 'aktiv')",
+                (body.unit_id, tenant_id, code, body.doc_date),
+            )
+            conn.execute("UPDATE units SET status='vermietet' WHERE id=?", (body.unit_id,))
+            audit(conn, f"Neues Mietverhaeltnis {code}: {body.mieter_name} in {unit['code']} "
+                        f"(aus Posteingang, Dokument {doc_id})")
+            lease_info = {"code": code, "tenant": body.mieter_name, "unit": unit["code"]}
+
         audit(conn, f"Dokument {doc_id} eingepflegt: {body.title} -> Ordner {body.folder} "
                     f"({FOLDER_CODES.get(body.folder, body.folder)})")
         conn.commit()
-        return {"status": "approved"}
+        return {"status": "approved", "lease": lease_info}
     finally:
         conn.close()
 
@@ -1194,7 +1255,8 @@ def save_settings(body: SettingsIn):
 # ---------------------------------------------------------------- Dashboard
 @app.get("/api/dashboard")
 def dashboard(year: str | None = None):
-    y = year or datetime.now().strftime("%Y")
+    alle = (not year) or year == "alle"
+    y = datetime.now().strftime("%Y") if alle else year
     conn = get_connection()
     try:
         props = conn.execute("SELECT COUNT(*) c FROM properties").fetchone()["c"]
@@ -1210,11 +1272,13 @@ def dashboard(year: str | None = None):
             "FROM leases WHERE status='aktiv'"
         ).fetchone()["s"]
         costs_year = conn.execute(
-            "SELECT COALESCE(SUM(amount),0) s FROM costs WHERE substr(date,1,4)=?", (y,)
+            "SELECT COALESCE(SUM(amount),0) s FROM costs" + ("" if alle else " WHERE substr(date,1,4)=?"),
+            () if alle else (y,),
         ).fetchone()["s"]
         payments_year = conn.execute(
-            "SELECT COALESCE(SUM(amount),0) s FROM payments WHERE substr(date,1,4)=? "
-            "AND status != 'ruecklaeufig'", (y,)
+            "SELECT COALESCE(SUM(amount),0) s FROM payments WHERE status != 'ruecklaeufig'"
+            + ("" if alle else " AND substr(date,1,4)=?"),
+            () if alle else (y,),
         ).fetchone()["s"]
         open_docs = conn.execute(
             "SELECT COUNT(*) c FROM documents WHERE ai_status='draft'"
@@ -1225,16 +1289,27 @@ def dashboard(year: str | None = None):
         ).fetchall())
 
         chart = {m: {"payments": 0.0, "costs": 0.0} for m in range(1, 13)}
-        for row in conn.execute(
-            "SELECT CAST(substr(date,6,2) AS INT) m, COALESCE(SUM(amount),0) s FROM payments "
-            "WHERE substr(date,1,4)=? AND status != 'ruecklaeufig' GROUP BY m", (y,)
-        ).fetchall():
-            chart[row["m"]]["payments"] = row["s"]
-        for row in conn.execute(
-            "SELECT CAST(substr(date,6,2) AS INT) m, COALESCE(SUM(amount),0) s FROM costs "
-            "WHERE substr(date,1,4)=? GROUP BY m", (y,)
-        ).fetchall():
-            chart[row["m"]]["costs"] = row["s"]
+        if alle:
+            for row in conn.execute(
+                "SELECT CAST(substr(date,6,2) AS INT) m, COALESCE(SUM(amount),0) s FROM payments "
+                "WHERE status != 'ruecklaeufig' GROUP BY m"
+            ).fetchall():
+                chart[row["m"]]["payments"] = row["s"]
+            for row in conn.execute(
+                "SELECT CAST(substr(date,6,2) AS INT) m, COALESCE(SUM(amount),0) s FROM costs GROUP BY m"
+            ).fetchall():
+                chart[row["m"]]["costs"] = row["s"]
+        else:
+            for row in conn.execute(
+                "SELECT CAST(substr(date,6,2) AS INT) m, COALESCE(SUM(amount),0) s FROM payments "
+                "WHERE substr(date,1,4)=? AND status != 'ruecklaeufig' GROUP BY m", (y,)
+            ).fetchall():
+                chart[row["m"]]["payments"] = row["s"]
+            for row in conn.execute(
+                "SELECT CAST(substr(date,6,2) AS INT) m, COALESCE(SUM(amount),0) s FROM costs "
+                "WHERE substr(date,1,4)=? GROUP BY m", (y,)
+            ).fetchall():
+                chart[row["m"]]["costs"] = row["s"]
 
         return {
             "year": y,

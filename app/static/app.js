@@ -93,31 +93,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ---------------------------------------------------------------- Startseite & Uhr
   const START_TILES = [
-    ["ai", "\U0001F4E5", "Posteingang", "Unterlagen einwerfen \u2013 KI liest aus, du best\u00e4tigst"],
-    ["dashboard", "\U0001F4CA", "Dashboard", "Zahlen, Cashflow, Aufgaben"],
-    ["objects", "\U0001F3E0", "Objekte & Einheiten", "Immobilien, Einheiten, Fl\u00e4chen"],
-    ["tenants", "\U0001F464", "Mieter", "Mietakte, Zahlungshistorie"],
-    ["leases", "\U0001F4DD", "Vertr\u00e4ge", "Mietvertr\u00e4ge & Zahlungen"],
-    ["costs", "\U0001F4B6", "Kosten", "Rechnungen, Belege, USt"],
-    ["nk", "\U0001F9FE", "Nebenkosten", "Abrechnung vorbereiten, Zustellung"],
-    ["controlling", "\U0001F4C8", "Controlling", "Rendite, Auslastung, \u20ac/m\u00b2"],
-    ["insurances", "\U0001F6E1", "Versicherungen", "Policen im \u00dcberblick"],
-    ["depot", "\U0001F3E6", "Depot", "Kapitalanlagen"],
-    ["contacts", "\U0001F4C7", "Kontakte", "Handwerker, Beh\u00f6rden, Notar"],
-    ["documents", "\U0001F5C2", "Dokumente", "Alle abgelegten Dateien"],
-    ["audit", "\U0001F4DC", "Protokoll", "\u00c4nderungsprotokoll"],
-    ["settings", "\u2699", "Einstellungen", "Ablage-Ordner"],
+    ["ai", "\u2709", "Posteingang", "Unterlagen einwerfen \u2013 KI liest, du best\u00e4tigst", "big"],
+    ["dashboard", "\u2BC5", "Dashboard", "Zahlen & Fristen", "big"],
+    ["contacts", "\u2709", "Kontakte", "Handwerker, Beh\u00f6rden, Notar", "big"],
+    ["costs", "\u2B1F", "Rechnungen", "Belege & USt", "small"],
+    ["nk", "\u2691", "Nebenkosten", "Abrechnung & Zustellung", "small"],
+    ["objects", "\u2302", "Objekte & Einheiten", "Fl\u00e4chen per Klick", "small"],
+    ["tenants", "\u25D1", "Mieter", "Mietakten", "small"],
+    ["leases", "\u270E", "Vertr\u00e4ge", "Mietvertr\u00e4ge", "small"],
+    ["insurances", "\u26E8", "Versicherungen", "Policen", "small"],
+    ["depot", "\u25B3", "Depot", "Kapitalanlagen", "small"],
+    ["controlling", "\u25C6", "Controlling", "Rendite & Auslastung", "small"],
+    ["documents", "\u25A4", "Dokumente", "Alles Abgelegte", "small"],
+    ["audit", "\u25CF", "Protokoll", "\u00c4nderungen", "small"],
+    ["settings", "\u2699", "Einstellungen", "Ablage-Ordner", "small"],
   ];
   function renderStart() {
-    const h = new Date().getHours();
-    $("start-greeting").textContent = h < 11 ? "Guten Morgen, Dominik" : h < 18 ? "Guten Tag, Dominik" : "Guten Abend, Dominik";
-    $("start-date-line").textContent = "Heute ist " +
-      new Date().toLocaleDateString("de-DE", { weekday: "long", year: "numeric", month: "long", day: "numeric" }) +
-      " \u00b7 Alle Daten bleiben auf diesem Rechner.";
+    $("start-greeting").textContent = "Hallo Dominik \u2013 was möchtest du dir ansehen?";
     const t = $("start-tiles"); t.innerHTML = "";
-    START_TILES.forEach(([page, icon, title, desc]) => {
+    START_TILES.forEach(([page, icon, title, desc, size]) => {
       const b = document.createElement("button");
-      b.className = "tile"; b.dataset.goto = page;
+      b.className = "tile " + size; b.dataset.goto = page;
       b.innerHTML = "<span class='tile-icon'></span><span class='tile-title'></span><span class='tile-desc'></span>";
       b.querySelector(".tile-icon").textContent = icon;
       b.querySelector(".tile-title").textContent = title;
@@ -136,9 +132,18 @@ document.addEventListener("DOMContentLoaded", () => {
   setInterval(tickClock, 1000);
 
   // ---------------------------------------------------------------- Dashboard
+  (function fillDashYears() {
+    const sel = $("dash-year");
+    for (let y = new Date().getFullYear(); y >= new Date().getFullYear() - 8; y--) {
+      const o = document.createElement("option"); o.value = y; o.textContent = y;
+      sel.appendChild(o);
+    }
+    sel.addEventListener("change", loadDashboard);
+  })();
+
   async function loadDashboard() {
-    const d = await api("/api/dashboard");
-    $("dash-year-label").textContent = "Jahr " + d.year;
+    const d = await api("/api/dashboard?year=" + encodeURIComponent($("dash-year").value));
+    $("dash-year-label") && ($("dash-year-label").textContent = "Jahr " + d.year);
     $("dash-chart-year").textContent = d.year;
     const box = $("dash-kpis");
     box.innerHTML = "";
@@ -152,7 +157,7 @@ document.addEventListener("DOMContentLoaded", () => {
       ["Aktive Verträge", d.active_leases, ""],
       ["Monatliche Miete (Soll)", eur(d.monthly_rent), ""],
       ["Objekte / Einheiten", d.properties + " / " + d.units, ""],
-      ["KI-Entwürfe offen", d.open_documents, ""]
+      ["Offene Vorschläge (Posteingang)", d.open_documents, ""]
     ].forEach(([label, value, cls]) => {
       const card = document.createElement("div");
       card.className = "card";
@@ -340,7 +345,11 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---------------------------------------------------------------- Mieter
   async function loadTenants() {
     const rows = await api("/api/tenants");
+    const leases = await api("/api/leases");
+    const byTenant = {};
+    leases.forEach(l => { (byTenant[l.tenant_id] = byTenant[l.tenant_id] || []).push(l); });
     fill("tbl-tenants", rows, [
+      r => (byTenant[r.id] || []).map(l => l.code).join(", ") || "–",
       r => { const span = document.createElement("span"); span.className = "link-like"; span.textContent = r.name; return span; },
       r => r.email || "–", r => r.phone || "–"
     ]);
@@ -602,7 +611,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("ai-file").addEventListener("change", () => {
     const box = $("ai-preview-box");
     const f = $("ai-file").files[0];
-    if (!f) { clearPreview(); return; }
+    if (!f) { clearPreview(); $("ai-preview-panel").classList.add("hidden"); return; }
+    $("ai-preview-panel").classList.remove("hidden");
     const url = URL.createObjectURL(f);
     if (f.type === "application/pdf") {
       box.innerHTML = "";
@@ -645,6 +655,32 @@ document.addEventListener("DOMContentLoaded", () => {
     $("f-preview").textContent = p.preview || "";
     $("ai-form").classList.remove("hidden");
     $("ai-book").classList.add("hidden");
+    fillLeaseBox(p);
+  }
+
+  async function fillLeaseBox(p) {
+    const box = $("f-lease-box");
+    const typ = (p.doc_type || "").toLowerCase();
+    const istVertrag = typ.includes("vertrag") || typ.includes("mieter") || p.folder === "05";
+    if (!istVertrag) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    const selT = $("f-mieter"), selU = $("f-unit");
+    selT.innerHTML = ""; selU.innerHTML = "";
+    const neu = document.createElement("option");
+    neu.value = "__neu__"; neu.textContent = "Neuer Mieter";
+    selT.appendChild(neu);
+    try {
+      (await api("/api/tenants")).forEach(t => {
+        const o = document.createElement("option");
+        o.value = t.name; o.textContent = t.name;
+        selT.appendChild(o);
+      });
+      (await api("/api/units")).forEach(u => {
+        const o = document.createElement("option");
+        o.value = u.id; o.textContent = u.code + " · " + u.label + (u.status === "frei" ? "" : " (belegt)");
+        selU.appendChild(o);
+      });
+    } catch (e) {}
   }
 
   function proposalMsg(p, extra) {
@@ -695,27 +731,40 @@ document.addEventListener("DOMContentLoaded", () => {
       finally { btn.disabled = false; btn.textContent = "Auslesen & vorbef\u00fcllen"; }
       return;
     }
-    const zusammen = confirm(
-      input.files.length + " Dateien ausgew\u00e4hlt.\n\n" +
-      "OK = alle zu EINEM Dokument zusammenf\u00fcgen (z. B. Vorder-/R\u00fcckseite einer Urkunde).\n" +
-      "Abbrechen = jede Datei EINZELN auslesen und nacheinander abfragen."
-    );
-    if (zusammen) {
-      const btn = $("ai-extract-btn");
-      btn.disabled = true;
-      btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
-      try {
-        const fd = new FormData();
-        [...input.files].forEach(f => fd.append("files", f));
-        const p = await api("/api/ai/extract", { method: "POST", body: fd });
-        showProposal(p);
-        setMsg(proposalMsg(p, ""));
-      } catch (e) { setMsg("Fehler: " + e.message, true); }
-      finally { btn.disabled = false; btn.textContent = "Auslesen & vorbef\u00fcllen"; }
-    } else {
-      aiQueue = [...input.files];
-      await processNextInQueue();
-    }
+    combineFiles = [...input.files];
+    $("combine-count").textContent = String(combineFiles.length);
+    $("ai-combine-panel").classList.remove("hidden");
+    setMsg("Entscheide unten, wie die " + combineFiles.length + " Dateien verarbeitet werden.");
+  });
+
+  let combineFiles = [];
+
+  $("btn-combine-yes").addEventListener("click", async () => {
+    $("ai-combine-panel").classList.add("hidden");
+    const btn = $("ai-extract-btn");
+    btn.disabled = true;
+    btn.textContent = "KI liest aus ... (beim ersten Mal einige Minuten)";
+    try {
+      const fd = new FormData();
+      combineFiles.forEach(f => fd.append("files", f));
+      const p = await api("/api/ai/extract", { method: "POST", body: fd });
+      showProposal(p);
+      setMsg(proposalMsg(p, ""));
+    } catch (e) { setMsg("Fehler: " + e.message, true); }
+    finally { btn.disabled = false; btn.textContent = "Auslesen & vorbef\u00fcllen"; }
+  });
+
+  $("btn-combine-no").addEventListener("click", async () => {
+    $("ai-combine-panel").classList.add("hidden");
+    aiQueue = [...combineFiles];
+    await processNextInQueue();
+  });
+
+  $("btn-combine-cancel").addEventListener("click", () => {
+    $("ai-combine-panel").classList.add("hidden");
+    $("ai-file").value = "";
+    combineFiles = [];
+    setMsg("Abgebrochen \u2013 nichts verarbeitet.");
   });
 
   $("ai-approve").addEventListener("click", async () => {
@@ -733,9 +782,16 @@ document.addEventListener("DOMContentLoaded", () => {
           filename: $("f-filename").value || null,
           steuerlich: $("f-steuerlich").checked,
           nk_relevant: $("f-nk_relevant").checked,
-          property_id: $("f-property").value ? parseInt($("f-property").value, 10) : null
+          property_id: $("f-property").value ? parseInt($("f-property").value, 10) : null,
+          mieter_name: !$("f-lease-box").classList.contains("hidden") && $("f-mieter").value
+            ? ($("f-mieter").value === "__neu__" ? ($("f-mieter-neu").value || null) : $("f-mieter").value)
+            : null,
+          mieter_neu: !$("f-lease-box").classList.contains("hidden") && $("f-mieter").value === "__neu__",
+          unit_id: !$("f-lease-box").classList.contains("hidden") && $("f-unit").value
+            ? parseInt($("f-unit").value, 10) : null
         })
       });
+
       if (folderSelect.value === "06") $("ai-book").classList.remove("hidden");
       setMsg("\u2714 Eingepflegt \u2013 die KI hat daraus gelernt." +
         (folderSelect.value === "06" ? " Tipp: Als Kosten verbuchen (gr\u00fcner Button)." : ""));
@@ -828,15 +884,7 @@ document.addEventListener("DOMContentLoaded", () => {
     rows.forEach((r, i) => {
       const tr = tbody.children[i];
       if (!tr) return;
-      const td = document.createElement("td");
-      const del = document.createElement("button");
-      del.className = "del"; del.textContent = "🗑";
-      del.addEventListener("click", async () => {
-        if (!confirm("Kosten-Eintrag löschen?")) return;
-        await api("/api/costs/" + r.id, { method: "DELETE" });
-        await loadCosts();
-      });
-      td.appendChild(del);
+      td.appendChild(document.createElement("span"));
       tr.appendChild(td);
     });
     const sum = rows.reduce((a, r) => a + (r.amount || 0), 0);
@@ -1012,15 +1060,7 @@ document.addEventListener("DOMContentLoaded", () => {
     data.entries.forEach((r, i) => {
       const tr = tbody.children[i];
       if (!tr) return;
-      const td = document.createElement("td");
-      const del = document.createElement("button");
-      del.className = "del"; del.textContent = "🗑";
-      del.addEventListener("click", async () => {
-        if (!confirm("Depot-Eintrag löschen?")) return;
-        await api("/api/depot/" + r.id, { method: "DELETE" });
-        await loadDepot();
-      });
-      td.appendChild(del);
+      td.appendChild(document.createElement("span"));
       tr.appendChild(td);
     });
     const box = $("depot-kpis");
@@ -1035,6 +1075,36 @@ document.addEventListener("DOMContentLoaded", () => {
       box.appendChild(card);
     });
   }
+    renderDepotChart(data.entries);
+
+  function renderDepotChart(entries) {
+    const box = $("depot-chart");
+    if (!box) return;
+    const W = 640, H = 220, P = 36;
+    const buys = entries.filter(e => (e.kaufwert || 0) > 0 && e.buchungsdatum)
+        .sort((a, b) => a.buchungsdatum.localeCompare(b.buchungsdatum));
+    if (!buys.length) { box.innerHTML = "<p class='muted small'>Noch keine Einzahlungen.</p>"; return; }
+    let sum = 0;
+    const pts = buys.map(b => { sum += b.kaufwert; return { d: b.buchungsdatum, v: sum }; });
+    const minD = pts[0].d, maxD = pts[pts.length - 1].d;
+    const maxV = Math.max(...pts.map(p => p.v)) * 1.1 || 1;
+    const spanD = Math.max(1, (new Date(maxD) - new Date(minD)) / 86400000);
+    const X = d => P + ((new Date(d) - new Date(minD)) / 86400000 / spanD) * (W - 2 * P);
+    const Y = v => H - P - (v / maxV) * (H - 2 * P);
+    let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+    for (let g = 0; g <= 4; g++) {
+      const y = H - P - g * (H - 2 * P) / 4;
+      svg += `<line x1="${P}" y1="${y}" x2="${W - P}" y2="${y}" stroke="rgba(125,211,252,0.15)"/>`;
+      svg += `<text x="${P - 6}" y="${y + 4}" font-size="10" fill="#9fb0c0" text-anchor="end">${Math.round(maxV * g / 4)}</text>`;
+    }
+    const path = pts.map((p, i) => (i ? "L" : "M") + X(p.d).toFixed(1) + "," + Y(p.v).toFixed(1)).join(" ");
+    svg += `<path d="${path}" fill="none" stroke="#7dd3fc" stroke-width="2.5" stroke-linejoin="round"/>`;
+    pts.forEach(p => { svg += `<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="3.5" fill="#7dd3fc"><title>${p.d}: ${eur(p.v)} eingezahlt</title></circle>`; });
+    svg += `<text x="${W / 2}" y="${H - 8}" font-size="10" fill="#9fb0c0" text-anchor="middle">Kumulierter Kapitaleinsatz \u00fcber die Zeit</text>`;
+    svg += "</svg>";
+    box.innerHTML = svg;
+  }
+
   $("form-depot").addEventListener("submit", async e => {
     e.preventDefault();
     try {
@@ -1150,15 +1220,7 @@ document.addEventListener("DOMContentLoaded", () => {
     rows.forEach((r, i) => {
       const tr = tbody.children[i];
       if (!tr) return;
-      const td = document.createElement("td");
-      const del = document.createElement("button");
-      del.className = "del"; del.textContent = "🗑";
-      del.addEventListener("click", async () => {
-        if (!confirm("Versicherung löschen?")) return;
-        await api("/api/insurances/" + r.id, { method: "DELETE" });
-        await loadInsurances();
-      });
-      td.appendChild(del);
+      td.appendChild(document.createElement("span"));
       tr.appendChild(td);
     });
   }

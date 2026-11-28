@@ -44,7 +44,7 @@ def esc(s):
 import re as _re
 
 def _upgrade_text(t: str) -> str:
-    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.5 · 28.11.2026")
+    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.6 · 28.11.2026")
 
     t = _re.sub(
         r"\(2\) Dateinamen-Schema:.*?mit Dominik sprechen\.",
@@ -73,6 +73,26 @@ def _upgrade_text(t: str) -> str:
         "'Immobilien-Manager-Daten/immobilien.db', (4) Rueckfall: Standardort neu anlegen. "
         "Einstellungen-Seite schreibt die Zeigerdatei mit. "
         "(7) Physische Ablage (Windows-Explorer): UMGESETZT 28.11.2026")
+    t = t.replace(
+        "Bei gescannten Dokumenten ohne Textebene wird bald die Bilderkennung ergaenzt",
+        "UMGESETZT (v1.6): (a) Namenskollision beim Einsortieren: eindeutige Pfade mit Suffix " 
+        "-2/-3 statt FileExistsError (unique_path). (b) Zusammenfuegen-Frage inline im " 
+        "Posteingang (combine-Panel mit 3 Buttons) statt Browser-Popup. (c) Dokument-Vorschau " 
+        "nur sichtbar, wenn eine Datei ausgewaehlt ist. (d) Ollama-Statuszeile dezent. (e) " 
+        "Durchgaengig dunkles Design (dunkle Glas-Karten statt weisser). (f) Startseite kompakt: " 
+        "Hallo Dominik - was moechtest du dir ansehen? + grosse Kacheln fuer Posteingang, " 
+        "Dashboard, Kontakte, kleine fuer den Rest. (g) Dashboard mit Jahresregler (Alle Zeit + " 
+        "Jahre), Kachel-Titel 'Offene Vorschlaege (Posteingang)'. (h) Mieter-Tabelle: erste " 
+        "Spalte = Mietverhaeltnis-Code (IM01-MV01 ...). (i) 'Kosten' heisst jetzt 'Rechnungen'. " 
+        "(j) Loesch-Buttons entfernt bei Rechnungen/Depot/Versicherungen (Datenbankeintraege " 
+        "bleiben bestehen; Aufgaben+Kontakte behalten Loeschen). (k) Depot: SVG-Chart des " 
+        "kumulierten Kapitaleinsatzes. (l) Mietvertrag im Posteingang: Formular fragt Neuer " 
+        "Mieter? + Einheit; beim Einpflegen werden Mieter + Mietverhaeltnis (Auto-Code " 
+        "IMxx-MVxx) angelegt, Einheit wird 'vermietet' (approve mit mieter_name/mieter_neu/" 
+        "unit_id, Hilfsfunktion _lease_code_for). Nebenkostenfrist: rechtlich 12 Monate nach " 
+        "Ende des Abrechnungszeitraums, also 31.12. des Folgejahres (in Erinnerungen " 
+        "umgesetzt).")
+    t = t.replace("Bei gescannten Dokumenten ohne Textebene wird bald die Bilderkennung ergaenzt", "UMGESETZT (v1.5): OCR", 1)
     t = t.replace(
         "Davor fertig: Datenbank + lokale KI-Beleg-Workflow",
         "Fertig (v1.4): 'Posteingang' (vorher KI-Eingang) als eigene Gruppe ganz oben in der Sidebar. "

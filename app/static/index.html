@@ -23,7 +23,7 @@
     <button data-page="tasks">✅ Aufgaben</button>
     <button data-page="contacts">📇 Kontakte</button>
     <div class="nav-group">Finanzen</div>
-    <button data-page="costs">💶 Kosten</button>
+    <button data-page="costs">🧾 Rechnungen</button>
     <button data-page="nk">🧾 Nebenkosten</button>
     <button data-page="depot">🏦 Depot</button>
     <button data-page="insurances">🛡 Versicherungen</button>
@@ -42,13 +42,13 @@
   </div>
 
   <section id="page-start" class="page active">
-    <div class="page-head"><h1 id="start-greeting">Willkommen</h1></div>
+    <div class="page-head"><h2 id="start-greeting">Willkommen</h2></div>
     <p class="hint" id="start-date-line"></p>
     <div class="tiles" id="start-tiles"></div>
   </section>
 
   <section id="page-dashboard" class="page">
-    <div class="page-head"><h1>Dashboard</h1><div class="head-note" id="dash-year-label"></div></div>
+    <div class="page-head"><h1>Dashboard</h1><select id="dash-year" class="inline-select"><option value="alle">Alle Zeit</option></select></div>
     <div class="cards" id="dash-kpis"></div>
     <div class="two-col">
       <div class="card-panel">
@@ -140,7 +140,7 @@
     </form>
     <div class="table-wrap">
       <table id="tbl-tenants">
-        <thead><tr><th>Name</th><th>E-Mail</th><th>Telefon</th><th>Verträge</th></tr></thead>
+        <thead><tr><th>Mietverhältnis</th><th>Mieter</th><th>E-Mail</th><th>Telefon</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -219,13 +219,21 @@
     <div id="ai-inbox-warning" class="inbox-warning hidden"></div>
     <div class="ai-split">
       <div class="card-panel ai-left">
-        <div id="ai-status" class="status-line">Prüfe Ollama-Status ...</div>
+        <div id="ai-status" class="status-line subtle">Ollama-Status prüfen ...</div>
         <div class="upload-row">
           <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg,.eml,.docx" multiple>
           <span class="muted small">Mehrere Dateien sind erlaubt: Die Software fragt vorher, ob sie zu EINEM Dokument zusammengefügt werden (z. B. Vorder-/Rückseite) oder ob jede einzeln ausgelesen wird.</span>
           <button id="ai-extract-btn" class="btn primary">Auslesen &amp; vorbefüllen</button>
         </div>
         <div id="ai-message" class="msg"></div>
+        <div id="ai-combine-panel" class="combine-panel hidden">
+          <p><strong>Du hast <span id="combine-count"></span> Dateien ausgewählt.</strong> Was soll damit passieren?</p>
+          <div class="actions">
+            <button id="btn-combine-yes" class="btn primary">📎 Alle zu EINEM Dokument zusammenfügen</button>
+            <button id="btn-combine-no" class="btn secondary">▪ Jede Datei einzeln auslesen</button>
+            <button id="btn-combine-cancel" class="btn danger">Abbrechen</button>
+          </div>
+        </div>
         <div id="ai-form" class="hidden">
           <h3>Vorschlag – Ist das so richtig?</h3>
           <div class="grid">
@@ -240,6 +248,14 @@
             <label class="check"><input type="checkbox" id="f-steuerlich"> Relevant für die Steuererklärung</label>
             <label class="check"><input type="checkbox" id="f-nk_relevant"> Relevant für die Nebenkostenabrechnung</label>
           </div>
+          <div id="f-lease-box" class="combine-panel hidden">
+            <p><strong>Mietvertrag erkannt.</strong> Gehört dieser Vertrag zu einem bestehenden Mieter oder ist das ein neuer Mieter? Und in welche Einheit zieht er ein?</p>
+            <div class="grid">
+              <label>Mieter<select id="f-mieter"></select></label>
+              <label>Name des neuen Mieters<input id="f-mieter-neu" placeholder="nur bei neuem Mieter"></label>
+              <label>Einheit (Einzug)<select id="f-unit"></select></label>
+            </div>
+          </div>
           <details class="preview"><summary>Erkannter Text (Vorschau)</summary><pre id="f-preview"></pre></details>
           <div class="actions">
             <button id="ai-approve" class="btn primary">✔ Einpflegen</button>
@@ -248,16 +264,15 @@
           </div>
         </div>
       </div>
-      <div class="card-panel ai-right">
+      <div class="card-panel ai-right hidden" id="ai-preview-panel">
         <h3>Dokument-Vorschau</h3>
-        <p class="muted small">Die ausgewählte Datei wird hier angezeigt – so kannst du direkt ablesen, ohne das Fenster zu wechseln.</p>
         <div id="ai-preview-box" class="preview-box"><span class="muted">Keine Datei ausgewählt</span></div>
       </div>
     </div>
   </section>
 
   <section id="page-costs" class="page">
-    <div class="page-head"><h1>Kosten</h1>
+    <div class="page-head"><h1>Rechnungen</h1>
       <select id="cost-year" class="inline-select"></select>
     </div>
     <form id="form-cost" class="form-panel hidden" data-manual="1">
@@ -381,6 +396,7 @@
     </div>
     <p class="hint">Eine Zeile je Kauf; Verkäufe mit negativer Anzahl/Wert und Bemerkung „VERKAUF“. Eingezahlt werden nur Kaltmiete und V+V-Anteil der Steuererstattung – Dividenden decken Versicherung und laufende Kosten.</p>
     <div class="cards" id="depot-kpis"></div>
+    <div class="card-panel"><h3>Depot-Entwicklung</h3><div id="depot-chart"></div></div>
     <form id="form-depot" class="form-panel hidden" data-manual="1">
       <h3>Depot-Buchung erfassen</h3>
       <div class="grid">
