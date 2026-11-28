@@ -229,6 +229,21 @@ def parse_ai_json(content: str) -> dict:
 
 @app.post("/api/ai/extract")
 async def ai_extract(files: list[UploadFile] = File(...)):
+    try:
+        return await _ai_extract_impl(files)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(
+            500,
+            f"Unerwarteter Fehler beim Verarbeiten der Datei: {type(exc).__name__}: {exc}. "
+            "Bitte Screenshot des schwarzen Fensters (Konsole) an den Chat senden.",
+        )
+
+
+async def _ai_extract_impl(files: list[UploadFile] = File(...)):
     if not ollama_running():
         raise HTTPException(
             503,
@@ -437,6 +452,7 @@ def docx_text(path: Path) -> str:
 def docx_images(path: Path) -> list:
     """Extrahiert alle eingebetteten Bilder aus einer Word-Datei in den Eingangsordner."""
     import zipfile
+    INBOX_DIR.mkdir(parents=True, exist_ok=True)
     imgs = []
     INBOX_DIR.mkdir(parents=True, exist_ok=True)
     try:
