@@ -269,6 +269,18 @@ async def ai_extract(files: list[UploadFile] = File(...)):
                 apath.write_bytes(data)
                 attachments.append(apath)
 
+    if target.suffix.lower() == ".docx":
+        dtext = docx_text(target)
+        dimgs = docx_images(target)
+        if dtext:
+            text = dtext
+        if dimgs:
+            combined_imgs = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-wordbilder.pdf")
+            combine_to_pdf(dimgs, combined_imgs)
+            attachments.append(combined_imgs)
+            for img in dimgs:
+                img.unlink()
+
     if not text and not attachments:
         raise HTTPException(
             422,
@@ -380,15 +392,66 @@ async def ai_extract(files: list[UploadFile] = File(...)):
         conn.close()
 
 
+def docx_text(path: Path) -> str:
+    """Liest den Text aus einer Word-Datei (ohne python-docx, direkt aus dem XML)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            xml = z.read("word/document.xml").decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
+    paras = re.findall(r"<w:p[ >].*?</w:p>", xml, flags=re.DOTALL)
+    out = []
+    for para in paras:
+        runs = re.findall(r"<w:t[^>]*>([^<]*)</w:t>", para)
+        line = "".join(runs).strip()
+        if line:
+            out.append(line)
+    return "\n".join(out).strip()
+
+
+def docx_images(path: Path) -> list:
+    """Extrahiert alle eingebetteten Bilder aus einer Word-Datei in den Eingangsordner."""
+    import zipfile
+    imgs = []
+    INBOX_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        with zipfile.ZipFile(path) as z:
+            media = sorted(n for n in z.namelist() if n.startswith("word/media/"))
+            for n in media:
+                data = z.read(n)
+                ext = Path(n).suffix.lower()
+                if ext not in (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".emf", ".wmf"):
+                    continue
+                if ext in (".emf", ".wmf"):
+                    continue
+                p = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + f"-docxbild-{len(imgs)+1}{ext}")
+                p.write_bytes(data)
+                imgs.append(p)
+    except Exception:
+        pass
+    return imgs
+
+
 def suggest_filename(proposal: dict, file_path: Path) -> str:
-    """Dateinamen-Schema: Ordner_Typ_Datum_Titel"""
+    """Je-Ordner-Schema: Standard JJJJ-MM-TT_Typ_Stichwort; Ordner 08 eigenes Muster."""
     slug = lambda s: re.sub(r"[^A-Za-z0-9]+", "-", s or "").strip("-")[:40]
-    base = "_".join([
-        proposal["folder"],
-        slug(proposal["doc_type"]) or "Dokument",
-        proposal["doc_date"] or datetime.now().strftime("%Y-%m-%d"),
-        slug(proposal["title"]) or "unbenannt",
-    ])
+    typ = slug(proposal["doc_type"]) or "Dokument"
+    title = slug(proposal["title"]) or "unbenannt"
+    d = proposal["doc_date"] or datetime.now().strftime("%Y-%m-%d")
+
+    if proposal["folder"] == "08":
+        raw = (proposal["doc_type"] or "").lower()
+        if "dividende" in raw:
+            label = "Dividende"
+        elif "auszahlung" in raw:
+            label = "Auszahlung"
+        else:
+            label = "Einzahlung"
+        mm_yy = d[5:7] + "-" + d[2:4]
+        base = f"{label}_{mm_yy}_{title}"
+    else:
+        base = f"{d}_{typ}_{title}"
     return sanitize_filename(base)
 
 
@@ -748,6 +811,72 @@ def get_audit():
         return to_dicts(conn.execute(
             "SELECT * FROM audit_log ORDER BY id DESC LIMIT 200"
         ).fetchall())
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Datei öffnen & Versionen
+@app.post("/api/documents/{doc_id}/open")
+def open_document(doc_id: int):
+    """Öffnet die Datei im Standardprogramm (z. B. Word) – auf dem lokalen Rechner."""
+    import os
+    import subprocess
+    import sys
+
+    conn = get_connection()
+    try:
+        doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if doc is None or not doc["file_path"]:
+            raise HTTPException(404, "Dokument oder Datei nicht gefunden")
+        path = Path(doc["file_path"])
+        if not path.exists():
+            raise HTTPException(404, f"Datei existiert nicht mehr: {path.name}")
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(path))
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(path)])
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+        except Exception as exc:
+            raise HTTPException(500, f"Datei konnte nicht geöffnet werden: {exc}")
+        audit(conn, f"Datei geöffnet: {path.name} (Dokument {doc_id})")
+        conn.commit()
+        return {"status": "opened"}
+    finally:
+        conn.close()
+
+
+@app.post("/api/documents/{doc_id}/snapshot")
+def snapshot_document(doc_id: int):
+    """Speichert den aktuellen Stand der Datei als neue Version (_v2, _v3 ...) – nie überschreiben."""
+    import shutil
+
+    conn = get_connection()
+    try:
+        doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if doc is None or not doc["file_path"]:
+            raise HTTPException(404, "Dokument oder Datei nicht gefunden")
+        src = Path(doc["file_path"])
+        if not src.exists():
+            raise HTTPException(404, f"Datei existiert nicht mehr: {src.name}")
+
+        n = 2
+        while True:
+            dst = src.parent / f"{src.stem}_v{n}{src.suffix}"
+            if not dst.exists():
+                break
+            n += 1
+        shutil.copy2(src, dst)
+
+        cur = conn.execute(
+            "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status, parent_id) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (doc["folder"], "Version", f"Version {n - 1}: {doc['title']}", str(dst), "", "approved", doc_id),
+        )
+        audit(conn, f"Version gespeichert: {dst.name} (von {src.name})")
+        conn.commit()
+        return {"id": cur.lastrowid, "file": dst.name}
     finally:
         conn.close()
 

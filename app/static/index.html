@@ -203,8 +203,8 @@
     <div class="card-panel">
       <div id="ai-status" class="status-line">Prüfe Ollama-Status ...</div>
       <div class="upload-row">
-        <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg,.eml" multiple>
-        <span class="muted small">Mehrere Dateien auswählen: Fotos (Vorder-/Rückseite) + PDFs werden automatisch zu einem Dokument zusammengeheftet.</span>
+        <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg,.eml,.docx" multiple>
+        <span class="muted small">Mehrere Dateien auswählen: Fotos (Vorder-/Rückseite) + PDFs werden zu einem Dokument zusammengeheftet. Auch .eml (E-Mail mit Anhängen) und .docx (Word: Text + eingebettete Bilder werden extrahiert).</span>
         <button id="ai-extract-btn" class="btn primary">Auslesen &amp; vorbefüllen</button>
       </div>
       <div id="ai-message" class="msg"></div>
@@ -440,7 +440,7 @@
     <div class="page-head"><h1>Dokumente (Ordner 00–08)</h1></div>
     <div class="table-wrap">
       <table id="tbl-documents">
-        <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>Kreditor</th><th>Betrag</th><th>Datum</th><th>Status</th></tr></thead>
+        <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>Kreditor</th><th>Betrag</th><th>Datum</th><th>Status</th><th>Aktionen</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

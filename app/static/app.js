@@ -850,6 +850,30 @@ document.addEventListener("DOMContentLoaded", () => {
       r => r.creditor || "–", r => r.amount == null ? "–" : eur(r.amount),
       r => r.doc_date || "–", r => statusBadge(r.ai_status)
     ]);
+    const tbody = document.querySelector("#tbl-documents tbody");
+    rows.forEach((r, i) => {
+      const tr = tbody.children[i];
+      if (!tr) return;
+      const td = document.createElement("td");
+      const open = document.createElement("button");
+      open.className = "btn secondary"; open.style.padding = "4px 10px"; open.textContent = "📂 Öffnen";
+      open.addEventListener("click", async () => {
+        try { await api("/api/documents/" + r.id + "/open", { method: "POST" }); }
+        catch (e) { alert("Fehler: " + e.message); }
+      });
+      const snap = document.createElement("button");
+      snap.className = "btn secondary"; snap.style.padding = "4px 10px"; snap.style.marginLeft = "6px";
+      snap.textContent = "💾 Version sichern";
+      snap.addEventListener("click", async () => {
+        try {
+          const res = await api("/api/documents/" + r.id + "/snapshot", { method: "POST" });
+          alert("Version gesichert als: " + res.file);
+          await loadDocuments();
+        } catch (e) { alert("Fehler: " + e.message); }
+      });
+      td.append(open, snap);
+      tr.appendChild(td);
+    });
   }
 
   async function loadInsurances() {
