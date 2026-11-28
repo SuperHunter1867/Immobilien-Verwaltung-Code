@@ -165,6 +165,11 @@ document.addEventListener("DOMContentLoaded", () => {
     ].forEach(([label, value, cls]) => {
       const card = document.createElement("div");
       card.className = "card";
+      if (label.startsWith("Offene Vorsch")) {
+        card.classList.add("clickable");
+        card.title = "Klicken: zur\u00fcckgestellte Belege bearbeiten";
+        card.addEventListener("click", () => showPage("documents"));
+      }
       card.innerHTML = "<h3></h3><p class='" + cls + "'></p>";
       card.querySelector("h3").textContent = label;
       card.querySelector("p").textContent = value;
@@ -225,14 +230,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const currentYear = new Date().getFullYear();
   function fillYearSelect(sel, withAll) {
     sel.innerHTML = "";
-    for (let y = currentYear + 1; y >= currentYear - 6; y--) {
+    for (let y = currentYear + 1; y >= 2022; y--) {
       const o = document.createElement("option");
       o.value = y; o.textContent = y;
       sel.appendChild(o);
     }
     if (withAll) {
       const o = document.createElement("option");
-      o.value = ""; o.textContent = "Alle Jahre";
+      o.value = ""; o.textContent = "Gesamter Zeitraum";
       sel.prepend(o);
     }
   }
@@ -279,6 +284,26 @@ document.addEventListener("DOMContentLoaded", () => {
       r => r.purchase_date || "\u2013",
       r => r.purchase_price == null ? "\u2013" : eur(r.purchase_price)
     ]);
+    const tbP = document.querySelector("#tbl-properties tbody");
+    cachedProperties.forEach((r, i) => {
+      const tr = tbP.children[i];
+      if (!tr) return;
+      const td = document.createElement("td");
+      if (r.notar_doc_id) {
+        const b = document.createElement("button");
+        b.className = "btn secondary"; b.style.padding = "4px 10px";
+        b.textContent = "\u{1F4DC} Notarvertrag \u00f6ffnen";
+        b.title = r.notar_title || "";
+        b.addEventListener("click", async () => {
+          try { await api("/api/documents/" + r.notar_doc_id + "/open", { method: "POST" }); }
+          catch (e) { alert("Fehler: " + e.message); }
+        });
+        td.appendChild(b);
+      } else {
+        td.innerHTML = "<span class='muted small'>Notarvertrag noch in Ordner 01 ablegen</span>";
+      }
+      tr.appendChild(td);
+    });
     const tbodyP = document.querySelector("#tbl-properties tbody");
     [...tbodyP.children].forEach((tr, i) => {
       const r = cachedProperties[i];
@@ -522,58 +547,25 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function refreshAiStatus() {
-    el.classList.add("status-corner");
     const el = $("ai-status");
-    el.textContent = "Prüfe Ollama-Status ...";
+    el.classList.remove("ok", "bad");
+    el.textContent = "Pr\u00fcfe Ollama-Status ...";
     try {
       const s = await api("/api/ai/status");
-      const v = " – App v" + (s.app_version || "1.2.0") + (s.ollama_version ? " · Ollama v" + s.ollama_version : "");
-      if (!s.ollama_running) el.textContent = "❌ Ollama läuft nicht" + v + ". Ollama starten und ggf.: ollama pull llama3.2:3b";
-      else if (!s.model_available) el.textContent = "⚠ Ollama läuft" + v + ", aber Modell fehlt. Ausführen: ollama pull llama3.2:3b";
-      else el.textContent = "✅ Ollama bereit" + v + " – alles läuft lokal auf diesem Rechner.";
-    } catch (e) { el.textContent = "Status konnte nicht geprüft werden: " + e.message; }
-  }
-
-  let aiQueue = [];
-  let currentProposal = null;
-
-  function clearPreview() {
-    $("ai-preview-box").innerHTML = "<span class='muted'>Keine Datei ausgew\u00e4hlt</span>";
-  }
-
-  function showFilePreview(f) {
-    const box = $("ai-preview-box");
-    $("ai-preview-panel").classList.remove("hidden");
-    const url = URL.createObjectURL(f);
-    if (f.type === "application/pdf") {
-      box.innerHTML = "";
-      const fr = document.createElement("iframe");
-      fr.src = url; fr.className = "preview-frame";
-      box.appendChild(fr);
-    } else if (f.type.startsWith("image/")) {
-      box.innerHTML = "";
-      const im = document.createElement("img");
-      im.src = url; im.className = "preview-img";
-      box.appendChild(im);
-    } else {
-      box.innerHTML = "<p class='muted'>" + f.name + " \u2013 keine Bild-/PDF-Vorschau moeglich.</p>";
-    }
-  }
-
-  async function handleFiles(files) {
-    const list = $("ai-filelist");
-    if (!files.length) { clearPreview(); list.textContent = ""; return; }
-    list.textContent = files.map(f => f.name).join("  \u00b7  ");
-    showFilePreview(files[0]);
-    if (files.length === 1) {
-      setMsg("KI liest '" + files[0].name + "' ... (beim ersten Mal einige Minuten, bitte warten)");
-      try { await processSingleFile(files[0]); }
-      catch (e) { setMsg("Fehler: " + e.message, true); }
-    } else {
-      combineFiles = files;
-      $("combine-count").textContent = String(files.length);
-      $("ai-combine-panel").classList.remove("hidden");
-      setMsg("Entscheide: zusammenf\u00fcgen oder verwerfen?");
+      const v = " \u2013 App v" + (s.app_version || "1.6.3") + (s.ollama_version ? " \u00b7 Ollama v" + s.ollama_version : "");
+      if (!s.ollama_running) {
+        el.textContent = "\u274C Ollama l\u00e4uft nicht" + v + " \u2013 Ollama starten (Startmen\u00fc \u2192 Ollama)";
+        el.classList.add("bad");
+      } else if (!s.model_available) {
+        el.textContent = "\u26A0 Ollama l\u00e4uft" + v + ", aber Modell fehlt \u2013 ollama pull llama3.2:3b";
+        el.classList.add("bad");
+      } else {
+        el.textContent = "\u2705 Ollama funktioniert \u2013 die KI ist bereit" + v;
+        el.classList.add("ok");
+      }
+    } catch (e) {
+      el.textContent = "Status konnte nicht gepr\u00fcft werden: " + e.message;
+      el.classList.add("bad");
     }
   }
 
@@ -613,6 +605,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("ai-form").classList.remove("hidden");
     $("ai-book").classList.add("hidden");
     fillLeaseBox(p);
+    const fname = p.suggested_filename || "";
+    setMsg("\u2705 Verbuchungsvorschlag f\u00fcr '" + fname + "' \u2013 Ist das so richtig? Gr\u00fcner Rahmen = bereit zum Verbuchen.");
   }
 
   async function fillLeaseBox(p) {

@@ -119,7 +119,7 @@
     <form id="form-property" class="form-panel hidden">
       <h3>Neues Objekt anlegen</h3>
       <div class="grid">
-        <label>Code (z. B. IM02)<input id="p-code" required></label>
+        <label>Code (automatisch: IM01, IM02 ...)<input id="p-code" required readonly></label>
         <label>Name<input id="p-name" required></label>
         <label>Straße / Nr.<input id="p-address"></label>
         <label>Ort<input id="p-city"></label>
@@ -223,7 +223,7 @@
         <div id="ai-dropzone" class="dropzone">
           <span class="dz-icon">⇩</span>
           <span class="dz-text">Dateien hierher ziehen oder klicken zum Auswählen</span>
-          <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg,.eml,.docx" multiple>
+          <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg,.gif,.bmp,.webp,.heic,.tif,.tiff,.eml,.docx,.mp4,.mov,.avi,.mkv,.webm,.wmv" multiple>
         </div>
         <div id="ai-filelist" class="muted small"></div>
         <div id="ai-message" class="msg"></div>

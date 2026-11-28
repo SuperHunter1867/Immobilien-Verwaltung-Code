@@ -1438,11 +1438,21 @@ class PropertyIn(BaseModel):
 def list_properties():
     conn = get_connection()
     try:
-        rows = conn.execute(
+        out = []
+        for r in conn.execute(
             "SELECT id, code, name, address, city, purchase_date, purchase_price "
             "FROM properties ORDER BY code"
-        ).fetchall()
-        return to_dicts(rows)
+        ).fetchall():
+            d = dict(r)
+            notar = conn.execute(
+                "SELECT id, title FROM documents WHERE folder='01' AND ai_status='approved' "
+                "AND (title LIKE ? OR title LIKE ?) ORDER BY id DESC LIMIT 1",
+                (f"%{d['code']}%", f"%{d['name'][:12]}%"),
+            ).fetchone()
+            d["notar_doc_id"] = notar["id"] if notar else None
+            d["notar_title"] = notar["title"] if notar else None
+            out.append(d)
+        return out
     finally:
         conn.close()
 
