@@ -21,7 +21,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 INBOX_DIR = Path(__file__).resolve().parent.parent / "data" / "inbox"
 
 OLLAMA_URL = "http://127.0.0.1:11434"
-OLLAMA_MODEL = "llama3.1:8b"
+OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
 app = FastAPI(title="Immobilien-Manager", version="0.2.0")
 
@@ -52,8 +52,8 @@ def ollama_running() -> bool:
 def ollama_model_available() -> bool:
     try:
         resp = httpx.get(OLLAMA_URL + "/api/tags", timeout=3)
-        models = [m.get("name", "") for m in resp.json().get("models", [])]
-        return any(m.split(":")[0] == OLLAMA_MODEL.split(":")[0] for m in models)
+        installed = {m.get("name", "").split(":")[0] for m in resp.json().get("models", [])}
+        return any(m.split(":")[0] in installed for m in OLLAMA_MODELS)
     except Exception:
         return False
 
@@ -72,7 +72,7 @@ def ai_status():
     return {
         "ollama_running": running,
         "model_available": ollama_model_available() if running else False,
-        "model": OLLAMA_MODEL,
+        "model": OLLAMA_MODELS[0],
         "ollama_version": ollama_version(),
     }
 
@@ -179,33 +179,34 @@ async def ai_extract(file: UploadFile = File(...)):
         )
 
     prompt = build_prompt(text)
+    proposal = None
+    last_error = None
     try:
-        resp = httpx.post(
-            OLLAMA_URL + "/api/generate",
-            json={
-                "model": OLLAMA_MODEL,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": 0},
-            },
-            timeout=httpx.Timeout(600.0, connect=10.0),
-        )
-        resp.raise_for_status()
-        ai_content = resp.json()["response"]
-        proposal = parse_ai_json(ai_content)
+        for model in OLLAMA_MODELS:
+            try:
+                resp = httpx.post(
+                    OLLAMA_URL + "/api/generate",
+                    json={
+                        "model": model,
+                        "prompt": prompt,
+                        "stream": False,
+                        "options": {"temperature": 0},
+                    },
+                    timeout=httpx.Timeout(600.0, connect=10.0),
+                )
+                resp.raise_for_status()
+                ai_content = resp.json()["response"]
+                proposal = parse_ai_json(ai_content)
+                break
+            except httpx.HTTPStatusError as exc:
+                last_error = exc
+                continue
     except httpx.TimeoutException:
         raise HTTPException(
             504,
             "Zeitueberschreitung: Das Modell brauchte zu lange fuer die Antwort. "
             "Bitte erneut versuchen - beim ersten Aufruf muss das Modell erst in den "
             "Arbeitsspeicher geladen werden, danach geht es schneller.",
-        )
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            502,
-            f"Ollama antwortete mit Fehler {exc.response.status_code}. "
-            "Bitte Ollama aktualisieren (https://ollama.com) - aeltere Versionen "
-            "kennen den verwendeten Endpunkt noch nicht.",
         )
     except httpx.HTTPError as exc:
         raise HTTPException(
@@ -214,8 +215,16 @@ async def ai_extract(file: UploadFile = File(...)):
             "Bitte pruefen: Läuft Ollama? (Lama-Symbol neben der Uhr, Status muss "
             "'Ollama is running' zeigen). Ggf. Ollama neu starten und erneut versuchen.",
         )
-    except (ValueError, KeyError, json.JSONDecodeError):
-        raise HTTPException(502, "Die KI-Antwort konnte nicht ausgewertet werden. Bitte erneut versuchen.")
+
+    if proposal is None:
+        status = last_error.response.status_code if last_error is not None else "?"
+        raise HTTPException(
+            502,
+            f"Ollama antwortete mit Fehler {status}. Haeufige Ursache: zu wenig freier "
+            "Arbeitsspeicher fuer das grosse Modell. Loesung: kleineres Modell installieren "
+            "(Eingabeaufforderung: ollama pull llama3.2:3b) und erneut versuchen. "
+            "Hilfreich auch: andere Programme schliessen und Ollama neu starten.",
+        )
 
     conn = get_connection()
     try:
