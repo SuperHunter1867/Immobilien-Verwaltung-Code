@@ -40,6 +40,30 @@ CONTENT = [
 def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
+# --- Versions-Upgrades: wirken auf die zusammengesetzten Texte (bei jeder Aenderung ergaenzen) ---
+import re as _re
+
+def _upgrade_text(t: str) -> str:
+    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.2 · 28.11.2026")
+    t = _re.sub(
+        r"\(2\) Dateinamen-Schema:.*?mit Dominik sprechen\.",
+        "(2) Dateinamen-Schema: UMGESETZT 28.11.2026 (v1.2): je-Ordner-Muster aktiv "
+        "(Standard JJJJ-MM-TT_Typ_Stichwort, Ordner 08: Einzahlung_MM-JJ_Stichwort bzw. "
+        "Dividende/Auszahlung), editierbar im Freigabe-Dialog; Dominik bestätigt Muster beim Prüfen.",
+        t, flags=_re.DOTALL)
+    t = t.replace(
+        "Fertig: Datenbank + lokale KI-Beleg-Workflow",
+        "Fertig (v1.2): Word-Dateien (.docx) im KI-Eingang: Text wird gelesen, eingebettete Bilder "
+        "automatisch extrahiert und als zusammengefügtes PDF mitabgelegt. Dokumente per 'Öffnen'-Button im "
+        "Standardprogramm (Word) öffnen und per 'Version sichern' als versionierte Kopie (_v2, _v3 ...) "
+        "ablegen – das Original wird nie überschrieben, Versionen erscheinen als verknüpfte Einträge. "
+        "Dateinamen je Ordner: Standard 'JJJJ-MM-TT_Typ_Stichwort', Ordner 08 eigenes Muster "
+        "('Einzahlung_MM-JJ_Stichwort', 'Dividende_MM-JJ_Stichwort', 'Auszahlung_...'), editierbar. "
+        "Davor fertig: Datenbank + lokale KI-Beleg-Workflow")
+    return t
+
+CONTENT = [(k, _upgrade_text(v)) for k, v in CONTENT]
+
 paras = []
 for kind, text in CONTENT:
     if kind == "h":
