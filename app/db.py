@@ -63,14 +63,20 @@ CREATE TABLE IF NOT EXISTS leases (
     rent_nk      REAL,                          -- Nebenkosten-Vorauszahlung
     deposit      REAL,
     status       TEXT NOT NULL DEFAULT 'aktiv', -- aktiv / beendet / gekuendigt
+    zahlungstermin TEXT,                        -- z. B. '3. Werktag im Voraus'
+    note         TEXT,
     created_at   TEXT DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS payments (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    lease_id  INTEGER NOT NULL REFERENCES leases(id),
-    date      TEXT NOT NULL,
-    kind      TEXT NOT NULL,                   -- Miete / Nebenkosten / Kaution / Sonstiges
+    buchungs_id TEXT,                          -- E-0001 ... (Geldeingang, einzeln, nie zusammengefasst)
+    lease_id  INTEGER REFERENCES leases(id),   -- leer bei Kapitalertraegen ohne Immobilienbezug
+    date      TEXT NOT NULL,                   -- Datum Geldeingang (wie auf Kontoauszug)
+    bereich   TEXT DEFAULT 'Vermietung',       -- Vermietung / Kapitalertraege / Steuererstattung / Sonstiges
+    kind      TEXT,                            -- Einnahmenart: Miete / Nebenkosten / Kaution / Sonstiges
+    zahler    TEXT,                            -- Zahler / Herkunft
+    fuer_monat TEXT,                           -- Monat, fuer den die Zahlung gilt
     amount    REAL NOT NULL,
     status    TEXT NOT NULL DEFAULT 'gegangen',-- gegangen / ruecklaeufig / offen
     note      TEXT,
@@ -94,16 +100,54 @@ CREATE TABLE IF NOT EXISTS documents (
 
 CREATE TABLE IF NOT EXISTS costs (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    date         TEXT NOT NULL,
+    buchungs_id  TEXT,                          -- A-0001 ...
+    date         TEXT NOT NULL,                 -- Belegdatum
+    pay_date     TEXT,                          -- Zahlungsdatum
     creditor     TEXT,
-    amount       REAL NOT NULL,
+    rechnungsnummer TEXT,
+    description  TEXT,
+    amount       REAL NOT NULL,                 -- brutto
     vat_rate     REAL DEFAULT 19.0,
+    vat_amount   REAL,
+    beleg_status TEXT DEFAULT 'vorhanden',      -- vorhanden / fehlt (Eigenbeleg) / folgt
     category     TEXT NOT NULL DEFAULT 'Sonstiges',
     property_id  INTEGER NOT NULL REFERENCES properties(id),
     unit_id      INTEGER REFERENCES units(id),
     document_id  INTEGER REFERENCES documents(id),
     note         TEXT,
     created_at   TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS rooms (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    property_id  INTEGER NOT NULL REFERENCES properties(id),
+    liegenschaft TEXT,                          -- 'Goethestraße 3', 'Goethestraße 4'
+    flur         TEXT,
+    flurstueck   TEXT,
+    raum         TEXT NOT NULL,
+    flaeche      REAL,
+    anrechnung   REAL DEFAULT 1.0,              -- Faktor (z. B. 0.25 bei Terrasse)
+    bemerkung    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS depot (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,                 -- Wertpapier
+    isin         TEXT,
+    anzahl       REAL,                          -- negativ bei Verkauf
+    buchungsdatum TEXT,                         -- Kaufdatum (bei Verkauf: Verkaufsdatum)
+    kaufwert     REAL,                          -- negativ bei Verkauf
+    kurs         REAL,
+    aktueller_wert REAL,
+    stand_per    TEXT,
+    bemerkung    TEXT,
+    created_at   TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts        TEXT DEFAULT (datetime('now')),
+    what      TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS contacts (
@@ -178,6 +222,25 @@ def init_db() -> None:
         ("creditor", "TEXT"),
         ("parent_id", "INTEGER"),
     ])
+    _ensure_columns(conn, "costs", [
+        ("buchungs_id", "TEXT"),
+        ("pay_date", "TEXT"),
+        ("rechnungsnummer", "TEXT"),
+        ("description", "TEXT"),
+        ("vat_amount", "REAL"),
+        ("beleg_status", "TEXT DEFAULT 'vorhanden'"),
+    ])
+    _ensure_columns(conn, "payments", [
+        ("buchungs_id", "TEXT"),
+        ("bereich", "TEXT DEFAULT 'Vermietung'"),
+        ("zahler", "TEXT"),
+        ("fuer_monat", "TEXT"),
+        ("kind", "TEXT"),
+    ])
+    _ensure_columns(conn, "leases", [
+        ("zahlungstermin", "TEXT"),
+        ("note", "TEXT"),
+    ])
 
     if conn.execute("SELECT COUNT(*) FROM properties").fetchone()[0] == 0:
         conn.execute(
@@ -194,5 +257,50 @@ def init_db() -> None:
             "WHERE code='IM01' AND address='Musterweg 1'",
             ("EFH Goethestraße 4", "Goethe-Straße 4, OT Derben", "39317 Elbe-Parey"),
         )
+
+    if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
+        rooms_seed = [
+            (1, "Goethestraße 3", "1", "79/8", "Windfang", 6.56, 1.0, "2 Stellplätze an dieser Liegenschaft"),
+            (1, "Goethestraße 3", "1", "79/8", "Küche", 9.92, 1.0, ""),
+            (1, "Goethestraße 3", "1", "79/8", "Bad", 5.34, 1.0, ""),
+            (1, "Goethestraße 3", "1", "79/8", "Wohnraum", 21.92, 1.0, ""),
+            (1, "Goethestraße 4", "1", "79/9", "Wohnraum", 36.70, 1.0, "1 Stellplatz an dieser Liegenschaft"),
+            (1, "gemeinsam", "", "", "Terrasse", 18.59, 0.25, "gemeinsam, Anrechnung 25 %"),
+        ]
+        conn.executemany(
+            "INSERT INTO rooms (property_id, liegenschaft, flur, flurstueck, raum, flaeche, "
+            "anrechnung, bemerkung) VALUES (?,?,?,?,?,?,?,?)", rooms_seed
+        )
+
+    if conn.execute("SELECT COUNT(*) FROM depot").fetchone()[0] == 0:
+        etf = "FTSE All-World High Dividend Yield USD (Dist)"
+        depot_seed = [
+            (etf, "IE00B8GKDB10", 2400.0, "2025-12-02", 2400.0, None, None, None, "Sparplan: Kaltmieten Sep-Okt-Nov 2025"),
+            (etf, "IE00B8GKDB10", 1600.0, "2026-01-02", 1600.0, None, None, None, "Sparplan: Dez 2025 + Jan 2026"),
+            (etf, "IE00B8GKDB10", 800.0, "2026-02-02", 800.0, None, None, None, "Sparplan: Feb 2026"),
+            (etf, "IE00B8GKDB10", 5000.0, "2026-03-02", 5000.0, None, None, None, "Steuererstattung 2024 (V+V-Anteil)"),
+            (etf, "IE00B8GKDB10", 1.0, "2026-04-02", 1.0, None, None, None, "ohne Zuordnung"),
+            (etf, "IE00B8GKDB10", -4000.0, "2026-05-07", -4000.0, None, None, None, "VERKAUF: Bruttogewinn 330,61, Teilfreistellung 99,18, steuerpflichtig 231,43"),
+        ]
+        conn.executemany(
+            "INSERT INTO depot (name, isin, anzahl, buchungsdatum, kaufwert, kurs, "
+            "aktueller_wert, stand_per, bemerkung) VALUES (?,?,?,?,?,?,?,?,?)", depot_seed
+        )
+
+    if conn.execute("SELECT COUNT(*) FROM tenants").fetchone()[0] == 0:
+        cur = conn.execute(
+            "INSERT INTO tenants (name) VALUES (?)",
+            ("René König, Vanessa Hannawald",),
+        )
+        conn.execute(
+            "INSERT INTO leases (unit_id, tenant_id, code, start_date, rent_net, rent_nk, "
+            "status, zahlungstermin, note) VALUES (1, ?, 'IM01-MV01', '2025-09-01', 800, 200, "
+            "'gekuendigt', '3. Werktag im Voraus', "
+            "'Indexmiete §557b BGB (§9 Vertrag); Zahlungsausfall; fristlose Kündigung 04/2026; "
+            "Einzug auf Trade-Republic-Konto')",
+            (cur.lastrowid,),
+        )
+        conn.execute("UPDATE units SET status='frei' WHERE id=1")
+
     conn.commit()
     conn.close()

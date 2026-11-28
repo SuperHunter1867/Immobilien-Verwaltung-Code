@@ -15,6 +15,7 @@
     <button data-page="controlling">📈 Controlling</button>
     <div class="nav-group">Verwaltung</div>
     <button data-page="objects">🏠 Objekte &amp; Einheiten</button>
+    <button data-page="rooms">📐 Flächen</button>
     <button data-page="tenants">👤 Mieter</button>
     <button data-page="leases">📝 Verträge</button>
     <button data-page="tasks">✅ Aufgaben</button>
@@ -24,6 +25,7 @@
     <button data-page="ai">🤖 KI-Eingang</button>
     <button data-page="costs">💶 Kosten</button>
     <button data-page="nk">🧾 Nebenkosten</button>
+    <button data-page="depot">🏦 Depot (08)</button>
     <div class="nav-group">Archiv</div>
     <button data-page="documents">🗂️ Dokumente</button>
   </nav>
@@ -147,17 +149,23 @@
     <form id="form-payment" class="form-panel hidden">
       <h3>Zahlung erfassen (Mieteingang)</h3>
       <div class="grid">
-        <label>Vertrag<select id="pay-lease" required></select></label>
-        <label>Datum<input type="date" id="pay-date" required></label>
+        <label>Vertrag<select id="pay-lease"></select></label>
+        <label>Bereich<select id="pay-bereich">
+          <option>Vermietung</option><option>Kapitalerträge</option><option>Steuererstattung</option><option>Sonstiges</option>
+        </select></label>
+        <label>Datum Geldeingang<input type="date" id="pay-date" required></label>
         <label>Art<select id="pay-kind">
           <option>Miete</option><option>Nebenkosten</option><option>Kaution</option><option>Sonstiges</option>
         </select></label>
+        <label>Zahler / Herkunft<input id="pay-zahler"></label>
+        <label>Für Monat (z. B. 2026-01)<input id="pay-fuer_monat"></label>
         <label>Betrag (EUR)<input type="number" step="0.01" id="pay-amount" required></label>
         <label>Status<select id="pay-status">
           <option>gegangen</option><option>offen</option><option>ruecklaeufig</option>
         </select></label>
         <label>Notiz<input id="pay-note"></label>
       </div>
+      <input type="hidden" id="pay-force" value="">
       <div class="actions"><button type="submit" class="btn primary">Zahlung speichern</button></div>
     </form>
     <div class="table-wrap">
@@ -169,7 +177,7 @@
     <h2 class="sub-head">Zahlungen</h2>
     <div class="table-wrap">
       <table id="tbl-payments">
-        <thead><tr><th>Datum</th><th>Vertrag</th><th>Mieter</th><th>Art</th><th>Betrag</th><th>Status</th><th>Notiz</th></tr></thead>
+        <thead><tr><th>Buchung</th><th>Geldeingang</th><th>Bereich</th><th>Vertrag</th><th>Mieter</th><th>Art</th><th>Zahler</th><th>Für Monat</th><th>Betrag</th><th>Status</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -226,10 +234,18 @@
     <form id="form-cost" class="form-panel hidden">
       <h3>Kosten / Rechnung erfassen</h3>
       <div class="grid">
-        <label>Datum<input type="date" id="c-date" required></label>
-        <label>Kreditor<input id="c-creditor"></label>
-        <label>Betrag (EUR)<input type="number" step="0.01" id="c-amount" required></label>
+        <label>Datum (Belegdatum)<input type="date" id="c-date" required></label>
+        <label>Zahlungsdatum<input type="date" id="c-pay_date"></label>
+        <label>Kreditor / Lieferant<input id="c-creditor"></label>
+        <label>Rechnungsnummer<input id="c-rechnungsnummer"></label>
+        <label>Beschreibung<input id="c-description"></label>
+        <label>Betrag brutto (EUR)<input type="number" step="0.01" id="c-amount" required></label>
         <label>USt %<input type="number" step="0.1" id="c-vat" value="19"></label>
+        <label>Beleg-Status<select id="c-beleg_status">
+          <option value="vorhanden">vorhanden</option>
+          <option value="folgt">folgt (nachzureichen)</option>
+          <option value="fehlt">fehlt – Eigenbeleg</option>
+        </select></label>
         <label>Kategorie<select id="c-category">
           <option>Nebenkosten</option><option>Instandhaltung</option><option>Verwaltung</option>
           <option>Versicherung</option><option>Steuern &amp; Abgaben</option><option>Sonstiges</option>
@@ -242,7 +258,7 @@
     </form>
     <div class="table-wrap">
       <table id="tbl-costs">
-        <thead><tr><th>Datum</th><th>Kreditor</th><th>Kategorie</th><th>Objekt</th><th>Einheit</th><th>Betrag</th><th>Notiz</th><th></th></tr></thead>
+        <thead><tr><th>Buchung</th><th>Belegdatum</th><th>Lieferant</th><th>Rechnungs-Nr.</th><th>Kategorie</th><th>Objekt</th><th>Betrag</th><th>Beleg</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -294,6 +310,63 @@
     <div class="table-wrap">
       <table id="tbl-contacts">
         <thead><tr><th>Art</th><th>Name / Firma</th><th>Firma</th><th>E-Mail</th><th>Telefon</th><th>Adresse</th><th>Notizen</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="page-rooms" class="page">
+    <div class="page-head"><h1>Flächen (Objekte und Flächen)</h1>
+      <button class="btn primary" id="btn-show-room-form">＋ Raum / Fläche</button>
+    </div>
+    <p class="hint">Eine Zeile je Raum bzw. Fläche. Anrechenbare Fläche = Fläche × Anrechnung. Wohnfläche IM01 (ohne Terrasse): 80,44 m².</p>
+    <form id="form-room" class="form-panel hidden">
+      <h3>Raum / Fläche erfassen</h3>
+      <div class="grid">
+        <label>Objekt<select id="r-property"></select></label>
+        <label>Liegenschaft<input id="r-liegenschaft" placeholder="Goethestraße 3"></label>
+        <label>Flur<input id="r-flur"></label>
+        <label>Flurstück<input id="r-flurstueck"></label>
+        <label>Raum / Fläche<input id="r-raum" required placeholder="Wohnraum, Terrasse ..."></label>
+        <label>Fläche m²<input type="number" step="0.01" id="r-flaeche"></label>
+        <label>Anrechnung (1,0 / 0,25 ...)<input type="number" step="0.05" id="r-anrechnung" value="1"></label>
+        <label>Bemerkung<input id="r-bemerkung"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Speichern</button></div>
+    </form>
+    <div class="table-wrap">
+      <table id="tbl-rooms">
+        <thead><tr><th>Objekt</th><th>Liegenschaft</th><th>Flur</th><th>Flurstück</th><th>Raum / Fläche</th><th>m²</th><th>Anrechnung</th><th>anrechenbar</th><th>Bemerkung</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="sum-line" id="rooms-sum"></div>
+  </section>
+
+  <section id="page-depot" class="page">
+    <div class="page-head"><h1>Depot &amp; Kapitalanlagen (Ordner 08)</h1>
+      <button class="btn primary" id="btn-show-depot-form">＋ Buchung erfassen</button>
+    </div>
+    <p class="hint">Eine Zeile je Kauf; Verkäufe mit negativer Anzahl/Wert und Bemerkung „VERKAUF“. Eingezahlt werden nur Kaltmiete und V+V-Anteil der Steuererstattung – Dividenden decken Versicherung und laufende Kosten.</p>
+    <div class="cards" id="depot-kpis"></div>
+    <form id="form-depot" class="form-panel hidden">
+      <h3>Depot-Buchung erfassen</h3>
+      <div class="grid">
+        <label>Wertpapier<input id="d-name" required placeholder="FTSE All-World High Dividend Yield USD (Dist)"></label>
+        <label>ISIN<input id="d-isin" placeholder="IE00B8GKDB10"></label>
+        <label>Anzahl<input type="number" step="0.0001" id="d-anzahl"></label>
+        <label>Buchungsdatum<input type="date" id="d-buchungsdatum"></label>
+        <label>Wert (EUR, Verkauf negativ)<input type="number" step="0.01" id="d-kaufwert"></label>
+        <label>Kurs<input type="number" step="0.0001" id="d-kurs"></label>
+        <label>Aktueller Wert<input type="number" step="0.01" id="d-aktueller_wert"></label>
+        <label>Stand per<input type="date" id="d-stand_per"></label>
+        <label>Bemerkung<input id="d-bemerkung"></label>
+      </div>
+      <div class="actions"><button type="submit" class="btn primary">Speichern</button></div>
+    </form>
+    <div class="table-wrap">
+      <table id="tbl-depot">
+        <thead><tr><th>Wertpapier</th><th>ISIN</th><th>Anzahl</th><th>Datum</th><th>Wert EUR</th><th>Kurs</th><th>Aktueller Wert</th><th>Bemerkung</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

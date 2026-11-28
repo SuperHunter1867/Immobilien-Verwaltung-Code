@@ -473,14 +473,32 @@ def book_document_as_cost(doc_id: int, body: dict):
         property_id = body.get("property_id")
         if not property_id:
             property_id = conn.execute("SELECT id FROM properties ORDER BY id LIMIT 1").fetchone()["id"]
+
+        if not body.get("force") and doc["creditor"] and doc["amount"]:
+            dup = conn.execute(
+                "SELECT buchungs_id FROM costs WHERE creditor=? AND amount=? AND date=?",
+                (doc["creditor"], doc["amount"], doc["doc_date"] or ""),
+            ).fetchone()
+            if dup:
+                raise HTTPException(
+                    409,
+                    f"Mögliche Doppelbuchung: {doc['creditor']}, {doc['amount']} EUR "
+                    f"ist bereits als {dup['buchungs_id']} gebucht. Trotzdem buchen?",
+                )
+
+        buchungs_id = next_buchungs_id(conn, "costs", "A")
         cur = conn.execute(
-            "INSERT INTO costs (date, creditor, amount, vat_rate, category, property_id, "
-            "unit_id, document_id, note) VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO costs (buchungs_id, date, creditor, description, amount, vat_rate, "
+            "beleg_status, category, property_id, unit_id, document_id, note) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (
+                buchungs_id,
                 doc["doc_date"] or datetime.now().strftime("%Y-%m-%d"),
                 doc["creditor"],
+                doc["title"],
                 doc["amount"] or 0.0,
                 19.0,
+                "vorhanden",
                 "Nebenkosten" if doc["folder"] == "06" else COST_CATEGORIES[-1],
                 property_id,
                 body.get("unit_id"),
@@ -488,10 +506,132 @@ def book_document_as_cost(doc_id: int, body: dict):
                 doc["title"],
             ),
         )
+        audit(conn, f"Ausgabe {buchungs_id} gebucht (aus KI-Eingang, Dokument {doc_id}): "
+                    f"{doc['creditor'] or ''} {doc['amount'] or 0} EUR")
         conn.commit()
-        return {"id": cur.lastrowid}
+        return {"id": cur.lastrowid, "buchungs_id": buchungs_id}
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------- Räume & Flächen
+@app.get("/api/rooms")
+def list_rooms(property_id: int | None = None):
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT r.*, p.code AS property_code FROM rooms r "
+            "JOIN properties p ON p.id = r.property_id "
+            + ("WHERE r.property_id=? " if property_id else "")
+            + "ORDER BY r.property_id, r.liegenschaft, r.id",
+            (property_id,) if property_id else (),
+        ).fetchall()
+        return to_dicts(rows)
+    finally:
+        conn.close()
+
+
+class RoomIn(BaseModel):
+    property_id: int
+    raum: str
+    liegenschaft: str | None = None
+    flur: str | None = None
+    flurstueck: str | None = None
+    flaeche: float | None = None
+    anrechnung: float = 1.0
+    bemerkung: str | None = None
+
+
+@app.post("/api/rooms", status_code=201)
+def create_room(r: RoomIn):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO rooms (property_id, liegenschaft, flur, flurstueck, raum, flaeche, "
+            "anrechnung, bemerkung) VALUES (?,?,?,?,?,?,?,?)",
+            (r.property_id, r.liegenschaft, r.flur, r.flurstueck, r.raum,
+             r.flaeche, r.anrechnung, r.bemerkung),
+        )
+        conn.commit()
+        return {"id": cur.lastrowid}
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Depot
+@app.get("/api/depot")
+def list_depot():
+    conn = get_connection()
+    try:
+        rows = to_dicts(conn.execute("SELECT * FROM depot ORDER BY buchungsdatum").fetchall())
+        total_deposits = sum(r["kaufwert"] for r in rows if r["kaufwert"] and r["kaufwert"] > 0)
+        current = sum(r["aktueller_wert"] or 0 for r in rows)
+        return {"entries": rows, "total_deposits": total_deposits, "current_value": current}
+    finally:
+        conn.close()
+
+
+class DepotIn(BaseModel):
+    name: str
+    isin: str | None = None
+    anzahl: float | None = None
+    buchungsdatum: str | None = None
+    kaufwert: float | None = None
+    kurs: float | None = None
+    aktueller_wert: float | None = None
+    stand_per: str | None = None
+    bemerkung: str | None = None
+
+
+@app.post("/api/depot", status_code=201)
+def create_depot_entry(d: DepotIn):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO depot (name, isin, anzahl, buchungsdatum, kaufwert, kurs, "
+            "aktueller_wert, stand_per, bemerkung) VALUES (?,?,?,?,?,?,?,?,?)",
+            (d.name, d.isin, d.anzahl, d.buchungsdatum, d.kaufwert, d.kurs,
+             d.aktueller_wert, d.stand_per, d.bemerkung),
+        )
+        audit(conn, f"Depot-Buchung: {d.name} {d.buchungsdatum or ''} {d.kaufwert or ''} EUR")
+        conn.commit()
+        return {"id": cur.lastrowid}
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.delete("/api/depot/{entry_id}")
+def delete_depot_entry(entry_id: int):
+    conn = get_connection()
+    try:
+        cur = conn.execute("DELETE FROM depot WHERE id=?", (entry_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Eintrag nicht gefunden")
+        conn.commit()
+        return {"status": "deleted"}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Änderungsprotokoll
+@app.get("/api/audit")
+def get_audit():
+    conn = get_connection()
+    try:
+        return to_dicts(conn.execute(
+            "SELECT * FROM audit_log ORDER BY id DESC LIMIT 200"
+        ).fetchall())
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Dashboard
 
 
 # ---------------------------------------------------------------- Dashboard
@@ -768,17 +908,30 @@ def create_lease(l: LeaseIn):
         conn.close()
 
 
+# ---------------------------------------------------------------- Helfer Buchungs-IDs
+def next_buchungs_id(conn, table: str, prefix: str) -> str:
+    row = conn.execute(f"SELECT buchungs_id FROM {table} WHERE buchungs_id IS NOT NULL").fetchall()
+    nums = [int(r["buchungs_id"].split("-")[1]) for r in row if "-" in (r["buchungs_id"] or "")]
+    n = (max(nums) + 1) if nums else 1
+    return f"{prefix}-{n:04d}"
+
+
+def audit(conn, what: str) -> None:
+    conn.execute("INSERT INTO audit_log (what) VALUES (?)", (what,))
+
+
 # ---------------------------------------------------------------- Zahlungen
 @app.get("/api/payments")
 def list_payments():
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT p.id, p.date, p.kind, p.amount, p.status, p.note, "
+            "SELECT p.id, p.buchungs_id, p.date, p.bereich, p.kind, p.zahler, p.fuer_monat, "
+            "p.amount, p.status, p.note, "
             "l.code AS lease_code, t.name AS tenant_name "
             "FROM payments p "
-            "JOIN leases l ON l.id = p.lease_id "
-            "JOIN tenants t ON t.id = l.tenant_id "
+            "LEFT JOIN leases l ON l.id = p.lease_id "
+            "LEFT JOIN tenants t ON t.id = l.tenant_id "
             "ORDER BY p.date DESC, p.id DESC"
         ).fetchall()
         return to_dicts(rows)
@@ -787,25 +940,40 @@ def list_payments():
 
 
 class PaymentIn(BaseModel):
-    lease_id: int
+    lease_id: int | None = None
     date: str
+    bereich: str = "Vermietung"
     kind: str = "Miete"
+    zahler: str | None = None
+    fuer_monat: str | None = None
     amount: float
     status: str = "gegangen"
     note: str | None = None
+    force: bool = False
 
 
 @app.post("/api/payments", status_code=201)
 def create_payment(p: PaymentIn):
+    if p.kind == "Kaution" and not p.force:
+        raise HTTPException(
+            409,
+            "Kaution wird nicht als Einnahme gebucht (Regel aus der Arbeitsanweisung). "
+            "Kautionen werden nur im Vertrag erfasst.",
+        )
     conn = get_connection()
     try:
+        buchungs_id = next_buchungs_id(conn, "payments", "E")
         cur = conn.execute(
-            "INSERT INTO payments (lease_id, date, kind, amount, status, note) "
-            "VALUES (?,?,?,?,?,?)",
-            (p.lease_id, p.date, p.kind, p.amount, p.status, p.note),
+            "INSERT INTO payments (buchungs_id, lease_id, date, bereich, kind, zahler, "
+            "fuer_monat, amount, status, note) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (buchungs_id, p.lease_id, p.date, p.bereich, p.kind, p.zahler,
+             p.fuer_monat, p.amount, p.status, p.note),
         )
+        audit(conn, f"Einnahme {buchungs_id} gebucht: {p.date} {p.kind} {p.amount} EUR ({p.bereich})")
         conn.commit()
-        return {"id": cur.lastrowid}
+        return {"id": cur.lastrowid, "buchungs_id": buchungs_id}
+    except HTTPException:
+        raise
     except Exception as exc:
         conn.rollback()
         raise HTTPException(400, str(exc))
@@ -842,28 +1010,64 @@ def list_costs(year: str | None = None):
 
 class CostIn(BaseModel):
     date: str
+    pay_date: str | None = None
     amount: float
     creditor: str | None = None
+    rechnungsnummer: str | None = None
+    description: str | None = None
     vat_rate: float = 19.0
+    beleg_status: str = "vorhanden"
     category: str = "Sonstiges"
     property_id: int
     unit_id: int | None = None
     document_id: int | None = None
     note: str | None = None
+    force: bool = False
+
+
+def check_duplicate_cost(conn, c: CostIn) -> str | None:
+    if c.rechnungsnummer:
+        row = conn.execute(
+            "SELECT buchungs_id FROM costs WHERE rechnungsnummer=?", (c.rechnungsnummer,)
+        ).fetchone()
+        if row:
+            return f"Rechnungsnummer {c.rechnungsnummer} ist bereits als {row['buchungs_id']} gebucht."
+    if c.creditor:
+        row = conn.execute(
+            "SELECT buchungs_id FROM costs WHERE creditor=? AND amount=? AND date=?",
+            (c.creditor, c.amount, c.date),
+        ).fetchone()
+        if row:
+            return (f"Mögliche Doppelbuchung: {c.creditor}, {c.amount} EUR am {c.date} "
+                    f"ist bereits als {row['buchungs_id']} gebucht.")
+    return None
 
 
 @app.post("/api/costs", status_code=201)
 def create_cost(c: CostIn):
     conn = get_connection()
     try:
+        if not c.force:
+            dup = check_duplicate_cost(conn, c)
+            if dup:
+                raise HTTPException(409, dup)
+        beleg_status = c.beleg_status if c.beleg_status in ("vorhanden", "fehlt", "folgt") else "vorhanden"
+        if beleg_status == "fehlt" and not c.force:
+            pass
+        buchungs_id = next_buchungs_id(conn, "costs", "A")
         cur = conn.execute(
-            "INSERT INTO costs (date, creditor, amount, vat_rate, category, property_id, "
-            "unit_id, document_id, note) VALUES (?,?,?,?,?,?,?,?,?)",
-            (c.date, c.creditor, c.amount, c.vat_rate, c.category,
+            "INSERT INTO costs (buchungs_id, date, pay_date, creditor, rechnungsnummer, "
+            "description, amount, vat_rate, beleg_status, category, property_id, "
+            "unit_id, document_id, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (buchungs_id, c.date, c.pay_date, c.creditor, c.rechnungsnummer,
+             c.description, c.amount, c.vat_rate, beleg_status, c.category,
              c.property_id, c.unit_id, c.document_id, c.note),
         )
+        audit(conn, f"Ausgabe {buchungs_id} gebucht: {c.date} {c.creditor or ''} {c.amount} EUR ({c.category}, Beleg: {beleg_status})")
         conn.commit()
-        return {"id": cur.lastrowid}
+        return {"id": cur.lastrowid, "buchungs_id": buchungs_id}
+    except HTTPException:
+        raise
     except Exception as exc:
         conn.rollback()
         raise HTTPException(400, str(exc))

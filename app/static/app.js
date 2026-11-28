@@ -74,6 +74,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (name === "dashboard") await loadDashboard();
       else if (name === "controlling") await loadControlling();
       else if (name === "objects") await loadObjects();
+      else if (name === "rooms") await loadRooms();
+      else if (name === "depot") await loadDepot();
       else if (name === "tenants") await loadTenants();
       else if (name === "leases") await loadLeases();
       else if (name === "tasks") await loadTasks();
@@ -296,8 +298,10 @@ document.addEventListener("DOMContentLoaded", () => {
     ]);
     const payments = await api("/api/payments");
     fill("tbl-payments", payments, [
-      r => r.date, r => r.lease_code, r => r.tenant_name, r => r.kind,
-      r => eur(r.amount), r => statusBadge(r.status), r => r.note || ""
+      r => r.buchungs_id || "–", r => r.date, r => r.bereich || "Vermietung",
+      r => r.lease_code || "–", r => r.tenant_name || "–", r => r.kind || "–",
+      r => r.zahler || "–", r => r.fuer_monat || "–",
+      r => eur(r.amount), r => statusBadge(r.status)
     ]);
   }
 
@@ -353,7 +357,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if ($("form-payment").classList.contains("hidden")) return;
     const leases = await api("/api/leases");
     const sel = $("pay-lease");
-    sel.innerHTML = "";
+    sel.innerHTML = "<option value=''>– keine Zuordnung (z. B. Kapitalerträge) –</option>";
     leases.filter(l => l.status === "aktiv").forEach(l => {
       const o = document.createElement("option");
       o.value = l.id; o.textContent = l.code + " · " + l.tenant_name;
@@ -367,18 +371,32 @@ document.addEventListener("DOMContentLoaded", () => {
       await api("/api/payments", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          lease_id: parseInt($("pay-lease").value, 10),
+          lease_id: $("pay-lease").value ? parseInt($("pay-lease").value, 10) : null,
           date: $("pay-date").value,
+          bereich: $("pay-bereich").value,
           kind: $("pay-kind").value,
+          zahler: $("pay-zahler").value || null,
+          fuer_monat: $("pay-fuer_monat").value || null,
           amount: parseFloat($("pay-amount").value),
           status: $("pay-status").value,
-          note: $("pay-note").value || null
+          note: $("pay-note").value || null,
+          force: $("pay-force").value === "1"
         })
       });
+      $("pay-force").value = "";
       $("form-payment").classList.add("hidden");
       $("form-payment").reset();
       await loadLeases();
-    } catch (err) { alert("Fehler: " + err.message); }
+    } catch (err) {
+      if (String(err.message).includes("Kaution")) {
+        if (confirm(err.message + "\n\nTrotzdem als Einnahme buchen?")) {
+          $("pay-force").value = "1";
+          $("form-payment").dispatchEvent(new Event("submit"));
+        }
+        return;
+      }
+      alert("Fehler: " + err.message);
+    }
   });
 
   // ---------------------------------------------------------------- Aufgaben
@@ -532,9 +550,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const y = $("cost-year").value;
     const rows = await api("/api/costs" + (y ? "?year=" + y : ""));
     fill("tbl-costs", rows, [
-      r => r.date, r => r.creditor || "–", r => r.category,
-      r => r.property_code, r => r.unit_code || "verteilt",
-      r => eur(r.amount), r => r.note || ""
+      r => r.buchungs_id || "–", r => r.date, r => r.creditor || "–",
+      r => r.rechnungsnummer || "–", r => r.category,
+      r => r.property_code, r => eur(r.amount),
+      r => statusBadge(r.beleg_status || "vorhanden")
     ]);
     const tbody = document.querySelector("#tbl-costs tbody");
     rows.forEach((r, i) => {
@@ -573,9 +592,13 @@ document.addEventListener("DOMContentLoaded", () => {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           date: $("c-date").value,
+          pay_date: $("c-pay_date").value || null,
           creditor: $("c-creditor").value || null,
+          rechnungsnummer: $("c-rechnungsnummer").value || null,
+          description: $("c-description").value || null,
           amount: parseFloat($("c-amount").value),
           vat_rate: parseFloat($("c-vat").value || "19"),
+          beleg_status: $("c-beleg_status").value,
           category: $("c-category").value,
           property_id: parseInt($("c-property").value, 10),
           unit_id: $("c-unit").value ? parseInt($("c-unit").value, 10) : null,
@@ -605,6 +628,111 @@ document.addEventListener("DOMContentLoaded", () => {
     $("nk-sum").textContent = "Gesamt: Vorauszahlungen " + eur(totalPre) + " · umlagefähig " + eur(totalAlloc) + " · Differenz " + eur(totalPre - totalAlloc);
   }
   $("btn-nk-calc").addEventListener("click", calcNk);
+
+  // ---------------------------------------------------------------- Flächen
+  async function loadRooms() {
+    const rows = await api("/api/rooms");
+    fill("tbl-rooms", rows, [
+      r => r.property_code, r => r.liegenschaft || "–", r => r.flur || "–",
+      r => r.flurstueck || "–", r => r.raum, r => num(r.flaeche, 2),
+      r => num(r.anrechnung, 2),
+      r => r.flaeche == null ? "–" : num(r.flaeche * (r.anrechnung ?? 1), 2),
+      r => r.bemerkung || "–"
+    ]);
+    const anrech = rows.reduce((a, r) => a + (r.flaeche || 0) * (r.anrechnung ?? 1), 0);
+    const total = rows.reduce((a, r) => a + (r.flaeche || 0), 0);
+    $("rooms-sum").textContent = "Summe: " + num(total, 2) + " m² · anrechenbar " + num(anrech, 2) + " m²";
+  }
+  $("btn-show-room-form").addEventListener("click", async () => {
+    $("form-room").classList.toggle("hidden");
+    if ($("form-room").classList.contains("hidden")) return;
+    const props = await api("/api/properties");
+    const sel = $("r-property");
+    sel.innerHTML = "";
+    props.forEach(p => { const o = document.createElement("option"); o.value = p.id; o.textContent = p.code + " · " + p.name; sel.appendChild(o); });
+  });
+  $("form-room").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/rooms", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          property_id: parseInt($("r-property").value, 10),
+          raum: $("r-raum").value,
+          liegenschaft: $("r-liegenschaft").value || null,
+          flur: $("r-flur").value || null,
+          flurstueck: $("r-flurstueck").value || null,
+          flaeche: $("r-flaeche").value === "" ? null : parseFloat($("r-flaeche").value),
+          anrechnung: parseFloat($("r-anrechnung").value || "1"),
+          bemerkung: $("r-bemerkung").value || null
+        })
+      });
+      $("form-room").classList.add("hidden");
+      $("form-room").reset();
+      await loadRooms();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
+
+  // ---------------------------------------------------------------- Depot
+  async function loadDepot() {
+    const data = await api("/api/depot");
+    fill("tbl-depot", data.entries, [
+      r => r.name, r => r.isin || "–", r => num(r.anzahl, 4), r => r.buchungsdatum || "–",
+      r => ({ text: eur(r.kaufwert), cls: (r.kaufwert || 0) < 0 ? "neg" : "" }),
+      r => r.kurs == null ? "–" : num(r.kurs, 4),
+      r => r.aktueller_wert == null ? "–" : eur(r.aktueller_wert),
+      r => r.bemerkung || "–"
+    ]);
+    const tbody = document.querySelector("#tbl-depot tbody");
+    data.entries.forEach((r, i) => {
+      const tr = tbody.children[i];
+      if (!tr) return;
+      const td = document.createElement("td");
+      const del = document.createElement("button");
+      del.className = "del"; del.textContent = "🗑";
+      del.addEventListener("click", async () => {
+        if (!confirm("Depot-Eintrag löschen?")) return;
+        await api("/api/depot/" + r.id, { method: "DELETE" });
+        await loadDepot();
+      });
+      td.appendChild(del);
+      tr.appendChild(td);
+    });
+    const box = $("depot-kpis");
+    box.innerHTML = "";
+    [["Eingezahlt gesamt", eur(data.total_deposits), ""],
+     ["Aktueller Wert", eur(data.current_value), ""]].forEach(([label, value, cls]) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = "<h3></h3><p class='" + cls + "'></p>";
+      card.querySelector("h3").textContent = label;
+      card.querySelector("p").textContent = value;
+      box.appendChild(card);
+    });
+  }
+  $("btn-show-depot-form").addEventListener("click", () => $("form-depot").classList.toggle("hidden"));
+  $("form-depot").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await api("/api/depot", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: $("d-name").value,
+          isin: $("d-isin").value || null,
+          anzahl: $("d-anzahl").value === "" ? null : parseFloat($("d-anzahl").value),
+          buchungsdatum: $("d-buchungsdatum").value || null,
+          kaufwert: $("d-kaufwert").value === "" ? null : parseFloat($("d-kaufwert").value),
+          kurs: $("d-kurs").value === "" ? null : parseFloat($("d-kurs").value),
+          aktueller_wert: $("d-aktueller_wert").value === "" ? null : parseFloat($("d-aktueller_wert").value),
+          stand_per: $("d-stand_per").value || null,
+          bemerkung: $("d-bemerkung").value || null
+        })
+      });
+      $("form-depot").classList.add("hidden");
+      $("form-depot").reset();
+      await loadDepot();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
 
   // ---------------------------------------------------------------- Kontakte
   async function loadContacts() {
