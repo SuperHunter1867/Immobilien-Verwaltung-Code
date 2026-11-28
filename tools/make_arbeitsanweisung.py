@@ -44,7 +44,7 @@ def esc(s):
 import re as _re
 
 def _upgrade_text(t: str) -> str:
-    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.4 · 28.11.2026")
+    t = t.replace("Version 1.1 · 28.11.2026", "Version 1.5 · 28.11.2026")
 
     t = _re.sub(
         r"\(2\) Dateinamen-Schema:.*?mit Dominik sprechen\.",
@@ -94,6 +94,14 @@ def _upgrade_text(t: str) -> str:
         "Posteingang); 'Neuer Kontakt' bleibt. Flaechen gehoeren zu Objekte & Einheiten: Klick auf "
         "eine Objektzeile klappt die Flaechen/Tabelle der Liegenschaft aus. "
         "Davor fertig (v1.2): Datenbank + lokale KI-Beleg-Workflow")
+    t = t.replace(
+        "Bei gescannten Dokumenten ohne Textebene wird bald die Bilderkennung ergaenzt",
+        "UMGESETZT (v1.5): Foto-/Scan-PDFs und Bilder ohne Textebene werden jetzt lokal "
+        "erkannt - OCR ueber rapidocr-onnxruntime (Modelle im Paket, keine Cloud, kein "
+        "Zusatzprogramm), PDF-Seiten werden mit pypdfium2 in Bilder gerendert (200 dpi). "
+        "Ablauf in extract_text: Textebene weniger als 20 Zeichen -> OCR-Fallback; reine "
+        "Bilddateien immer OCR. Fehlermeldung mit Handlungsanweisung, wenn trotzdem kein "
+        "Text erkennbar ist (unscharf/abgedunkelt).")
     return t
 
 CONTENT = [(k, _upgrade_text(v)) for k, v in CONTENT]

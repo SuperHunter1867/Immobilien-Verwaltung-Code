@@ -30,7 +30,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -126,11 +126,66 @@ def combine_to_pdf(paths: list, out_path: Path) -> Path:
     return out_path
 
 
+_OCR_ENGINE = None
+
+
+def ocr_engine():
+    """Lokale Bilderkennung (RapidOCR) - Modelle liegen im Paket, keine Cloud."""
+    global _OCR_ENGINE
+    if _OCR_ENGINE is None:
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+        except ImportError:
+            raise HTTPException(
+                503,
+                "Die Bilderkennung (OCR) fehlt. Bitte die Software schliessen und "
+                "start.bat erneut ausfuehren - sie installiert alles automatisch. "
+                "Falls das fehlschlaegt: Screenshot des schwarzen Fensters an den Chat senden.",
+            )
+        _OCR_ENGINE = RapidOCR()
+    return _OCR_ENGINE
+
+
+def ocr_image_file(path: Path) -> str:
+    result, _ = ocr_engine()(str(path))
+    return "\n".join(line[1] for line in (result or [])).strip()
+
+
+def pdf_ocr_text(path: Path) -> str:
+    """Foto-/Scan-PDF ohne Textebene: Seiten rendern und lokal erkennen."""
+    import tempfile
+
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument(str(path))
+    out = []
+    with tempfile.TemporaryDirectory() as td:
+        for i in range(len(pdf)):
+            page = pdf[i]
+            img = page.render(scale=200 / 72).to_pil()
+            p = Path(td) / f"seite-{i + 1}.png"
+            img.save(p)
+            out.append(ocr_image_file(p))
+    return "\n".join(t for t in out if t).strip()
+
+
 def extract_text(file_path: Path) -> str:
     suffix = file_path.suffix.lower()
     if suffix == ".pdf":
         reader = PdfReader(str(file_path))
-        return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+        text = "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+        if len(text) < 20:
+            ocr_text = pdf_ocr_text(file_path)
+            if ocr_text:
+                return ocr_text
+            raise HTTPException(
+                422,
+                "Das PDF enthaelt keine Textebene (Foto/Scan) und die Bilderkennung "
+                "konnte keinen Text finden. Moegliche Ursachen: sehr unscharfes oder "
+                "abgedunkeltes Foto. Bitte noch einmal abfotografieren (hell, gerade, "
+                "ganze Seite) oder als PDF mit Textebene speichern.",
+            )
+        return text
     if suffix == ".eml":
         msg = email.message_from_bytes(file_path.read_bytes(), policy=policy.default)
         lines = [
@@ -157,17 +212,14 @@ def extract_text(file_path: Path) -> str:
     if suffix in (".txt", ".md", ".csv"):
         return file_path.read_text(encoding="utf-8", errors="ignore").strip()
     if suffix in (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"):
-        try:
-            import pytesseract
-            from PIL import Image
-
-            return pytesseract.image_to_string(Image.open(file_path), lang="deu").strip()
-        except ImportError:
+        text = ocr_image_file(file_path)
+        if not text:
             raise HTTPException(
                 422,
-                "Bilddateien benoetigen die OCR-Erweiterung (pytesseract). "
-                "Bitte zunaechst PDF- oder Textdateien nutzen.",
+                "In der Bilddatei wurde kein Text erkannt. Bitte Foto pruefen "
+                "(hell, scharf, ganze Seite) oder als PDF ablegen.",
             )
+        return text
     raise HTTPException(415, f"Dateityp {suffix} wird noch nicht unterstuetzt (PDF, TXT, CSV).")
 
 
