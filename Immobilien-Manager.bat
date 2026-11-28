@@ -73,9 +73,12 @@ if errorlevel 1 (
     pause
     exit /b 1
   )
+  rem Download-Cache aufraeumen (spart mehrere hundert MB auf C:)
+  ".venv\Scripts\python" -m pip cache purge >nul 2>&1
 )
 
 echo Starte Immobilien-Manager ...
+".venv\Scripts\python" -m pip cache purge >nul 2>&1
 ".venv\Scripts\python" desktop.py 2>&1
 if errorlevel 1 (
   echo.
