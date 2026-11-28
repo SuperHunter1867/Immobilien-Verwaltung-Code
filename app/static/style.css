@@ -136,7 +136,7 @@ main {
 .page-head h1 {
   font-size: 24px;
   margin: 0;
-  background: linear-gradient(90deg, #f8fafc, #93c5fd 70%, #c4b5fd);
+  background: linear-gradient(90deg, #243040, #17605c 70%, #2ea8a2);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;

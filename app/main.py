@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.6.2"
+APP_VERSION = "1.6.3"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -862,6 +862,14 @@ def inbox_list():
 
 class InboxAction(BaseModel):
     name: str
+
+
+@app.get("/api/inbox/file")
+def inbox_file(name: str):
+    path = INBOX_DIR / sanitize_filename(name)
+    if not path.exists():
+        raise HTTPException(404, "Datei nicht gefunden: " + name)
+    return FileResponse(str(path))
 
 
 @app.post("/api/inbox/delete")

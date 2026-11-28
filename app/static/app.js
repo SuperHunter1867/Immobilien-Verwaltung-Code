@@ -541,31 +541,51 @@ document.addEventListener("DOMContentLoaded", () => {
     $("ai-preview-box").innerHTML = "<span class='muted'>Keine Datei ausgew\u00e4hlt</span>";
   }
 
-  $("ai-dropzone").addEventListener("dragover", e => { e.preventDefault(); $("ai-dropzone").classList.add("drag"); });
-  $("ai-dropzone").addEventListener("dragleave", () => $("ai-dropzone").classList.remove("drag"));
-  $("ai-dropzone").addEventListener("drop", e => {
-    e.preventDefault();
-    $("ai-dropzone").classList.remove("drag");
-    const dt = new DataTransfer();
-    [...e.dataTransfer.files].forEach(f => dt.items.add(f));
-    $("ai-file").files = dt.files;
-    $("ai-file").dispatchEvent(new Event("change"));
-  });
+  function showFilePreview(f) {
+    const box = $("ai-preview-box");
+    $("ai-preview-panel").classList.remove("hidden");
+    const url = URL.createObjectURL(f);
+    if (f.type === "application/pdf") {
+      box.innerHTML = "";
+      const fr = document.createElement("iframe");
+      fr.src = url; fr.className = "preview-frame";
+      box.appendChild(fr);
+    } else if (f.type.startsWith("image/")) {
+      box.innerHTML = "";
+      const im = document.createElement("img");
+      im.src = url; im.className = "preview-img";
+      box.appendChild(im);
+    } else {
+      box.innerHTML = "<p class='muted'>" + f.name + " \u2013 keine Bild-/PDF-Vorschau moeglich.</p>";
+    }
+  }
 
-  $("ai-file").addEventListener("change", async () => {
-    const files = [...$("ai-file").files];
+  async function handleFiles(files) {
     const list = $("ai-filelist");
-    if (!files.length) { clearPreview(); return; }
+    if (!files.length) { clearPreview(); list.textContent = ""; return; }
     list.textContent = files.map(f => f.name).join("  \u00b7  ");
+    showFilePreview(files[0]);
     if (files.length === 1) {
+      setMsg("KI liest '" + files[0].name + "' ... (beim ersten Mal einige Minuten, bitte warten)");
       try { await processSingleFile(files[0]); }
       catch (e) { setMsg("Fehler: " + e.message, true); }
     } else {
       combineFiles = files;
       $("combine-count").textContent = String(files.length);
       $("ai-combine-panel").classList.remove("hidden");
+      setMsg("Entscheide: zusammenf\u00fcgen oder verwerfen?");
     }
+  }
+
+  $("ai-dropzone").addEventListener("dragover", e => { e.preventDefault(); $("ai-dropzone").classList.add("drag"); });
+  $("ai-dropzone").addEventListener("dragleave", () => $("ai-dropzone").classList.remove("drag"));
+  $("ai-dropzone").addEventListener("drop", e => {
+    e.preventDefault();
+    $("ai-dropzone").classList.remove("drag");
+    handleFiles([...e.dataTransfer.files]);
   });
+
+  $("ai-file").addEventListener("change", () => handleFiles([...$("ai-file").files]));
 
   async function fillAiPropertySelect() {
     const sel = $("f-property");
@@ -662,6 +682,25 @@ document.addEventListener("DOMContentLoaded", () => {
     setMsg("Verworfen \u2013 nichts verarbeitet.");
   });
 
+  async function viewInboxFile(name) {
+    $("ai-preview-panel").classList.remove("hidden");
+    const box = $("ai-preview-box");
+    const url = "/api/inbox/file?name=" + encodeURIComponent(name);
+    if (name.toLowerCase().endsWith(".pdf")) {
+      box.innerHTML = "";
+      const fr = document.createElement("iframe");
+      fr.src = url; fr.className = "preview-frame";
+      box.appendChild(fr);
+    } else if ([".png", ".jpg", ".jpeg", ".webp"].includes(name.toLowerCase().split(".").pop() && "." + name.toLowerCase().split(".").pop())) {
+      box.innerHTML = "";
+      const im = document.createElement("img");
+      im.src = url; im.className = "preview-img";
+      box.appendChild(im);
+    } else {
+      box.innerHTML = "<p class='muted'>" + name + " \u2013 Vorschau nicht moeglich.</p>";
+    }
+  }
+
   $("ai-approve").addEventListener("click", async () => {
     if (!currentDocId) return;
     try {
@@ -688,7 +727,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       if (folderSelect.value === "06") $("ai-book").classList.remove("hidden");
-      setMsg("\u2714 Eingepflegt \u2013 die KI hat daraus gelernt." +
+      setMsg("\u2714 Eingepflegt." +
         (folderSelect.value === "06" ? " Tipp: Als Kosten verbuchen (gr\u00fcner Button)." : ""));
       if (aiQueue.length) { await processNextInQueue(); }
       else { $("ai-file").value = ""; clearPreview(); loadInboxWarning(); }
@@ -735,9 +774,14 @@ document.addEventListener("DOMContentLoaded", () => {
       row.className = "inbox-row";
       const name = document.createElement("span");
       name.textContent = f.name + " (" + Math.max(1, Math.round(f.size / 1024)) + " KB)";
+      const bView = document.createElement("button");
+      bView.className = "btn secondary"; bView.textContent = "Ansehen";
+      bView.addEventListener("click", () => viewInboxFile(f.name));
       const bProc = document.createElement("button");
       bProc.className = "btn secondary"; bProc.textContent = "Jetzt auslesen";
       bProc.addEventListener("click", async () => {
+        bProc.disabled = true; bProc.textContent = "liest ...";
+        setMsg("KI liest '" + f.name + "' ... (bitte warten, das dauert einen Moment)");
         try {
           const p = await api("/api/inbox/process", {
             method: "POST", headers: { "Content-Type": "application/json" },
@@ -746,7 +790,10 @@ document.addEventListener("DOMContentLoaded", () => {
           showProposal(p);
           setMsg(proposalMsg(p, "Aus dem Posteingang nachgeholt: "));
           await loadInboxWarning();
-        } catch (e) { setMsg("Fehler: " + e.message, true); }
+        } catch (e) {
+          setMsg("Fehler bei " + f.name + ": " + e.message, true);
+          bProc.disabled = false; bProc.textContent = "Jetzt auslesen";
+        }
       });
       const bDel = document.createElement("button");
       bDel.className = "btn danger"; bDel.textContent = "L\u00f6schen";
@@ -760,7 +807,7 @@ document.addEventListener("DOMContentLoaded", () => {
           await loadInboxWarning();
         } catch (e) { alert("Fehler: " + e.message); }
       });
-      row.append(name, bProc, bDel);
+      row.append(name, bView, bProc, bDel);
       box.appendChild(row);
     });
   }
@@ -1101,7 +1148,7 @@ document.addEventListener("DOMContentLoaded", () => {
         b.className = "btn danger"; b.style.padding = "4px 10px";
         b.textContent = "\u{1F5D1} L\u00f6schen";
         b.addEventListener("click", async () => {
-          if (!confirm("Verworfenen Eintrag endg\u00fcltig l\u00f6schen?")) return;
+          if (!confirm("\u0027" + r.title + "\u0027 endg\u00fcltig l\u00f6schen? Die Datei wurde beim Verwerfen bereits entfernt.")) return;
           try { await api("/api/documents/" + r.id, { method: "DELETE" }); await loadDocuments(); }
           catch (e) { alert("Fehler: " + e.message); }
         });
