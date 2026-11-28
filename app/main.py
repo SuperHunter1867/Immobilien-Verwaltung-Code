@@ -378,6 +378,16 @@ async def _ai_extract_impl(files: list[UploadFile] = File(...)):
 
     conn = get_connection()
     try:
+        folder_dir = DATA_DIR / FOLDER_LABELS.get(proposal["folder"], proposal["folder"])
+        folder_dir.mkdir(parents=True, exist_ok=True)
+        final_name = sanitize_filename(
+            (body.filename if 'body' in dir() and body.filename else suggest_filename(proposal, target))
+        ) + target.suffix
+        final_path = folder_dir / final_name
+        if target.exists() and final_path != target:
+            target.rename(final_path)
+            target = final_path
+
         cur = conn.execute(
             "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status, "
             "amount, doc_date, creditor) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -393,15 +403,6 @@ async def _ai_extract_impl(files: list[UploadFile] = File(...)):
                 proposal["creditor"],
             ),
         )
-        folder_dir = DATA_DIR / FOLDER_LABELS.get(proposal["folder"], proposal["folder"])
-        folder_dir.mkdir(parents=True, exist_ok=True)
-        final_name = sanitize_filename(
-            (body.filename if 'body' in dir() and body.filename else suggest_filename(proposal, target))
-        ) + target.suffix
-        final_path = folder_dir / final_name
-        if target.exists() and final_path != target:
-            target.rename(final_path)
-            target = final_path
 
         conn.commit()
         proposal["id"] = cur.lastrowid
