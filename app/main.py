@@ -218,12 +218,21 @@ async def ai_extract(file: UploadFile = File(...)):
 
     if proposal is None:
         status = last_error.response.status_code if last_error is not None else "?"
+        ollama_detail = ""
+        try:
+            if last_error is not None:
+                ollama_detail = last_error.response.json().get("error", "")
+        except Exception:
+            try:
+                ollama_detail = last_error.response.text[:300]
+            except Exception:
+                ollama_detail = ""
         raise HTTPException(
             502,
-            f"Ollama antwortete mit Fehler {status}. Haeufige Ursache: zu wenig freier "
-            "Arbeitsspeicher fuer das grosse Modell. Loesung: kleineres Modell installieren "
-            "(Eingabeaufforderung: ollama pull llama3.2:3b) und erneut versuchen. "
-            "Hilfreich auch: andere Programme schliessen und Ollama neu starten.",
+            f"Ollama antwortete mit Fehler {status}. Ollama-Meldung: {ollama_detail or 'keine Details'} "
+            "| Haeufige Ursache: zu wenig freier Arbeitsspeicher oder ein GPU-Treiberproblem. "
+            "Hilfreich: andere Programme schliessen, Ollama neu starten (Lama-Symbol -> Quit -> "
+            "Startmenue), ggf. kleineres Modell: ollama pull llama3.2:3b",
         )
 
     conn = get_connection()
