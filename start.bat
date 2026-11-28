@@ -27,7 +27,7 @@ if not exist ".venv\Scripts\python.exe" (
 
 echo(%date% %time% === Start ===>>"%LOG%"
 
-".venv\Scripts\python" -c "import uvicorn, fastapi, pydantic, pypdf, httpx, PIL, pypdfium2, rapidocr_onnxruntime" >nul 2>nul
+".venv\Scripts\python" -c "import uvicorn, fastapi, pydantic, pypdf, httpx, PIL, pypdfium2, rapidocr" >nul 2>nul
 if errorlevel 1 (
   echo.
   echo Pakete werden installiert / ergaenzt - bitte warten.
@@ -36,7 +36,7 @@ if errorlevel 1 (
   ".venv\Scripts\python" -m pip install -r requirements.txt >>"%LOG%" 2>&1
   if errorlevel 1 (
     echo Eine Paketinstallation schlug fehl - Einzelsuche, um das Problem zu finden:
-    for %%P in (fastapi "uvicorn[standard]" pydantic "pywebview>=5.0" pypdf httpx python-multipart "pillow>=10.0" pypdfium2 "rapidocr-onnxruntime>=1.3" "opencv-python-headless>=4.9") do (
+    for %%P in (fastapi "uvicorn[standard]" pydantic "pywebview>=5.0" pypdf httpx python-multipart "pillow>=10.0" pypdfium2 "rapidocr>=2.0" "opencv-python-headless>=4.9") do (
       ".venv\Scripts\python" -m pip install %%P >>"%LOG%" 2>&1
       if errorlevel 1 (
         echo FEHLER bei Paket: %%P
@@ -46,7 +46,7 @@ if errorlevel 1 (
       )
     )
   )
-  ".venv\Scripts\python" -c "import uvicorn, fastapi, pydantic, pypdf, httpx, PIL, pypdfium2, rapidocr_onnxruntime" >nul 2>nul
+  ".venv\Scripts\python" -c "import uvicorn, fastapi, pydantic, pypdf, httpx, PIL, pypdfium2, rapidocr" >nul 2>nul
   if errorlevel 1 (
     echo.
     echo ============================================================

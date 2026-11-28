@@ -97,8 +97,10 @@ def _upgrade_text(t: str) -> str:
     t = t.replace(
         "Bei gescannten Dokumenten ohne Textebene wird bald die Bilderkennung ergaenzt",
         "UMGESETZT (v1.5): Foto-/Scan-PDFs und Bilder ohne Textebene werden jetzt lokal "
-        "erkannt - OCR ueber rapidocr-onnxruntime (Modelle im Paket, keine Cloud, kein "
-        "Zusatzprogramm), PDF-Seiten werden mit pypdfium2 in Bilder gerendert (200 dpi). "
+        "erkannt - OCR ueber 'rapidocr' (RapidAI, ab v2.0; die alten Paketnamen rapidocr-onnxruntime "
+        "verlangen Python <3.12 und scheitern an Python 3.13 - wichtig fuer die "
+        "Wiederherstellung! Alle 3 ONNX-Modelle sind im Wheel enthalten, keine Cloud, "
+        "kein Zusatzprogramm), PDF-Seiten werden mit pypdfium2 in Bilder gerendert (200 dpi). "
         "Ablauf in extract_text: Textebene weniger als 20 Zeichen -> OCR-Fallback; reine "
         "Bilddateien immer OCR. Fehlermeldung mit Handlungsanweisung, wenn trotzdem kein "
         "Text erkennbar ist (unscharf/abgedunkelt).")

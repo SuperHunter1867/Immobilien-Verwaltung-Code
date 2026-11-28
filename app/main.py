@@ -30,7 +30,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -134,21 +134,28 @@ def ocr_engine():
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
         try:
-            from rapidocr_onnxruntime import RapidOCR
+            from rapidocr import RapidOCR
         except ImportError:
-            raise HTTPException(
-                503,
-                "Die Bilderkennung (OCR) fehlt. Bitte die Software schliessen und "
-                "start.bat erneut ausfuehren - sie installiert alles automatisch. "
-                "Falls das fehlschlaegt: Screenshot des schwarzen Fensters an den Chat senden.",
-            )
+            try:
+                from rapidocr_onnxruntime import RapidOCR
+            except ImportError:
+                raise HTTPException(
+                    503,
+                    "Die Bilderkennung (OCR) fehlt. Bitte die Software schliessen und "
+                    "start.bat erneut ausfuehren - sie installiert alles automatisch. "
+                    "Falls das fehlschlaegt: Screenshot des schwarzen Fensters an den Chat senden.",
+                )
         _OCR_ENGINE = RapidOCR()
     return _OCR_ENGINE
 
 
 def ocr_image_file(path: Path) -> str:
-    result, _ = ocr_engine()(str(path))
-    return "\n".join(line[1] for line in (result or [])).strip()
+    result = ocr_engine()(str(path))
+    if hasattr(result, "txts") and result.txts:
+        return "\n".join(result.txts).strip()
+    if isinstance(result, tuple) and result[0]:
+        return "\n".join(item[1] for item in result[0]).strip()
+    return ""
 
 
 def pdf_ocr_text(path: Path) -> str:
