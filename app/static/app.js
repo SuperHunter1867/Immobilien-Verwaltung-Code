@@ -116,12 +116,13 @@ document.addEventListener("DOMContentLoaded", () => {
     el.textContent = "Prüfe Ollama-Status ...";
     try {
       const s = await api("/api/ai/status");
+      const v = s.ollama_version ? " – Ollama v" + s.ollama_version : "";
       if (!s.ollama_running) {
-        el.textContent = "❌ Ollama läuft nicht. Ollama starten (Startmenü) und Modell laden: ollama pull " + s.model;
+        el.textContent = "❌ Ollama läuft nicht" + v + ". Ollama starten (Startmenü) und Modell laden: ollama pull " + s.model;
       } else if (!s.model_available) {
-        el.textContent = "⚠ Ollama läuft, aber Modell fehlt. In der Eingabeaufforderung ausführen: ollama pull " + s.model;
+        el.textContent = "⚠ Ollama läuft" + v + ", aber Modell fehlt. In der Eingabeaufforderung ausführen: ollama pull " + s.model;
       } else {
-        el.textContent = "✅ Ollama bereit (Modell: " + s.model + ") – alles läuft lokal auf diesem Rechner.";
+        el.textContent = "✅ Ollama bereit" + v + " (Modell: " + s.model + ") – alles läuft lokal auf diesem Rechner.";
       }
     } catch (e) {
       el.textContent = "Status konnte nicht geprüft werden: " + e.message;

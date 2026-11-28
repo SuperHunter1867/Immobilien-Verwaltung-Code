@@ -58,6 +58,14 @@ def ollama_model_available() -> bool:
         return False
 
 
+def ollama_version() -> str | None:
+    try:
+        resp = httpx.get(OLLAMA_URL + "/api/version", timeout=3)
+        return resp.json().get("version")
+    except Exception:
+        return None
+
+
 @app.get("/api/ai/status")
 def ai_status():
     running = ollama_running()
@@ -65,6 +73,7 @@ def ai_status():
         "ollama_running": running,
         "model_available": ollama_model_available() if running else False,
         "model": OLLAMA_MODEL,
+        "ollama_version": ollama_version(),
     }
 
 
