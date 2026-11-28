@@ -423,53 +423,6 @@ document.addEventListener("DOMContentLoaded", () => {
     ]);
   }
 
-  $("btn-show-lease-form").addEventListener("click", async () => {
-    $("form-lease").classList.toggle("hidden");
-    if ($("form-lease").classList.contains("hidden")) return;
-    const units = await api("/api/units");
-    const tenants = await api("/api/tenants");
-    const free = units.filter(u => u.status === "frei");
-    const selU = $("l-unit"), selT = $("l-tenant");
-    selU.innerHTML = ""; selT.innerHTML = "";
-    if (!free.length) { const o = document.createElement("option"); o.textContent = "Keine freien Einheiten"; selU.appendChild(o); }
-    free.forEach(u => { const o = document.createElement("option"); o.value = u.id; o.textContent = u.code + " · " + u.label; selU.appendChild(o); });
-    if (!tenants.length) { const o = document.createElement("option"); o.textContent = "Bitte zuerst Mieter anlegen"; selT.appendChild(o); }
-    tenants.forEach(t => { const o = document.createElement("option"); o.value = t.id; o.textContent = t.name; selT.appendChild(o); });
-    if (free.length) {
-      const nc = await api("/api/next-codes?property_id=" + free[0].property_id);
-      $("l-code").value = nc.lease;
-    }
-  });
-  $("l-unit").addEventListener("change", async () => {
-    const units = await api("/api/units");
-    const u = units.find(x => x.id === parseInt($("l-unit").value, 10));
-    if (u) {
-      const nc = await api("/api/next-codes?property_id=" + u.property_id);
-      $("l-code").value = nc.lease;
-    }
-  });
-  $("form-lease").addEventListener("submit", async e => {
-    e.preventDefault();
-    try {
-      await api("/api/leases", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          unit_id: parseInt($("l-unit").value, 10),
-          tenant_id: parseInt($("l-tenant").value, 10),
-          code: $("l-code").value,
-          start_date: $("l-start").value || null,
-          end_date: $("l-end").value || null,
-          rent_net: $("l-rent_net").value === "" ? null : parseFloat($("l-rent_net").value),
-          rent_nk: $("l-rent_nk").value === "" ? null : parseFloat($("l-rent_nk").value),
-          deposit: $("l-deposit").value === "" ? null : parseFloat($("l-deposit").value)
-        })
-      });
-      $("form-lease").classList.add("hidden");
-      $("form-lease").reset();
-      await loadLeases();
-    } catch (err) { alert("Fehler: " + err.message); }
-  });
-
   $("btn-show-payment-form").addEventListener("click", async () => {
     $("form-payment").classList.toggle("hidden");
     if ($("form-payment").classList.contains("hidden")) return;
@@ -637,7 +590,6 @@ document.addEventListener("DOMContentLoaded", () => {
     $("f-filename").value = p.suggested_filename || "";
     $("f-steuerlich").checked = false;
     $("f-nk_relevant").checked = false;
-    $("f-preview").textContent = p.preview || "";
     $("ai-form").classList.remove("hidden");
     $("ai-book").classList.add("hidden");
     fillLeaseBox(p);
