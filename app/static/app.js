@@ -12,9 +12,16 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  async function api(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(url + " -> " + res.status);
+  async function api(url, options) {
+    const res = await fetch(url, options);
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const err = await res.json();
+        detail = err.detail || detail;
+      } catch (e) {}
+      throw new Error(detail);
+    }
     return res.json();
   }
 
@@ -54,6 +61,8 @@ document.addEventListener("DOMContentLoaded", () => {
         card.querySelector("p").textContent = value;
         box.appendChild(card);
       });
+    } else if (name === "ai") {
+      refreshAiStatus();
     } else if (name === "properties") {
       const rows = await api("/api/properties");
       fill("tbl-properties", rows, [r => r.code, r => r.name, r => r.address, r => r.city, r => r.purchase_date]);
@@ -68,9 +77,124 @@ document.addEventListener("DOMContentLoaded", () => {
       fill("tbl-leases", rows, [r => r.code, r => r.unit_code, r => r.tenant_name, r => r.start_date, r => r.end_date, r => eur(r.rent_net), r => eur(r.rent_nk), r => r.status]);
     } else if (name === "documents") {
       const rows = await api("/api/documents");
-      fill("tbl-documents", rows, [r => r.folder, r => r.doc_type, r => r.title, r => r.ai_status]);
+      fill("tbl-documents", rows, [r => r.folder, r => r.doc_type, r => r.title, r => r.creditor, r => r.amount == null ? "" : eur(r.amount), r => r.doc_date, r => r.ai_status]);
     }
   }
+
+  // ---------------------------------------------------------------- KI-Eingang
+  const FOLDERS = [
+    ["00", "00 – Buchhaltung (Dashboard)"],
+    ["01", "01 – Urkunden"],
+    ["02", "02 – Objektdokumentation"],
+    ["03", "03 – Mietunterlagen, Vorlagen & Formulare"],
+    ["04", "04 – Ausschreibungen"],
+    ["05", "05 – Mietverhältnisse / Mietakten"],
+    ["06", "06 – Rechnungen"],
+    ["07", "07 – Versicherungen"],
+    ["08", "08 – Investmentdepot"]
+  ];
+
+  const folderSelect = document.getElementById("f-folder");
+  FOLDERS.forEach(([code, label]) => {
+    const opt = document.createElement("option");
+    opt.value = code;
+    opt.textContent = label;
+    folderSelect.appendChild(opt);
+  });
+
+  const aiMessage = document.getElementById("ai-message");
+  const aiForm = document.getElementById("ai-form");
+  let currentDocId = null;
+
+  function setMsg(text, isError) {
+    aiMessage.textContent = text || "";
+    aiMessage.classList.toggle("error", !!isError);
+  }
+
+  async function refreshAiStatus() {
+    const el = document.getElementById("ai-status");
+    el.textContent = "Prüfe Ollama-Status ...";
+    try {
+      const s = await api("/api/ai/status");
+      if (!s.ollama_running) {
+        el.textContent = "❌ Ollama läuft nicht. Ollama starten (Startmenü) und Modell laden: ollama pull " + s.model;
+      } else if (!s.model_available) {
+        el.textContent = "⚠ Ollama läuft, aber Modell fehlt. In der Eingabeaufforderung ausführen: ollama pull " + s.model;
+      } else {
+        el.textContent = "✅ Ollama bereit (Modell: " + s.model + ") – alles läuft lokal auf diesem Rechner.";
+      }
+    } catch (e) {
+      el.textContent = "Status konnte nicht geprüft werden: " + e.message;
+    }
+  }
+
+  document.getElementById("ai-extract-btn").addEventListener("click", async () => {
+    const input = document.getElementById("ai-file");
+    setMsg("");
+    aiForm.classList.add("hidden");
+    if (!input.files.length) {
+      setMsg("Bitte zuerst eine Datei auswählen.", true);
+      return;
+    }
+    const btn = document.getElementById("ai-extract-btn");
+    btn.disabled = true;
+    btn.textContent = "KI liest aus ... (kann 1–2 Minuten dauern)";
+    try {
+      const fd = new FormData();
+      fd.append("file", input.files[0]);
+      const p = await api("/api/ai/extract", { method: "POST", body: fd });
+      currentDocId = p.id;
+      folderSelect.value = p.folder;
+      document.getElementById("f-doc_type").value = p.doc_type || "";
+      document.getElementById("f-title").value = p.title || "";
+      document.getElementById("f-creditor").value = p.creditor || "";
+      document.getElementById("f-amount").value = p.amount == null ? "" : p.amount;
+      document.getElementById("f-doc_date").value = p.doc_date || "";
+      document.getElementById("f-preview").textContent = p.preview || "";
+      aiForm.classList.remove("hidden");
+      setMsg("Vorschlag bereit. Bitte prüfen und unten bestätigen.");
+    } catch (e) {
+      setMsg("Fehler: " + e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Auslesen & vorbefüllen";
+    }
+  });
+
+  document.getElementById("ai-approve").addEventListener("click", async () => {
+    if (!currentDocId) return;
+    try {
+      await api("/api/documents/" + currentDocId + "/approve", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folder: folderSelect.value,
+          doc_type: document.getElementById("f-doc_type").value,
+          title: document.getElementById("f-title").value,
+          creditor: document.getElementById("f-creditor").value || null,
+          amount: document.getElementById("f-amount").value === "" ? null : parseFloat(document.getElementById("f-amount").value),
+          doc_date: document.getElementById("f-doc_date").value || null
+        })
+      });
+      setMsg("✔ Dokument wurde eingepflegt.");
+      aiForm.classList.add("hidden");
+      document.getElementById("ai-file").value = "";
+    } catch (e) {
+      setMsg("Fehler beim Einpflegen: " + e.message, true);
+    }
+  });
+
+  document.getElementById("ai-reject").addEventListener("click", async () => {
+    if (!currentDocId) return;
+    try {
+      await api("/api/documents/" + currentDocId + "/reject", { method: "PATCH" });
+      setMsg("Dokument wurde verworfen.");
+      aiForm.classList.add("hidden");
+      document.getElementById("ai-file").value = "";
+    } catch (e) {
+      setMsg("Fehler beim Verwerfen: " + e.message, true);
+    }
+  });
 
   loadTab("dashboard");
 });

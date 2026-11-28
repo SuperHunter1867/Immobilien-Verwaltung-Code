@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS documents (
     file_path  TEXT,
     ocr_text   TEXT,
     ai_status  TEXT NOT NULL DEFAULT 'approved', -- draft / approved / rejected
+    amount     REAL,
+    doc_date   TEXT,
+    creditor   TEXT,
     created_at TEXT DEFAULT (datetime('now'))
 );
 
@@ -104,6 +107,14 @@ CATEGORIES = [
 ]
 
 
+def _ensure_columns(conn: sqlite3.Connection, table: str, columns: list) -> None:
+    """Fuegt fehlende Spalten hinzu (Bestandsdatenbanken bleiben nutzbar)."""
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, ddl in columns:
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
 def get_connection() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
@@ -116,6 +127,12 @@ def init_db() -> None:
     """Legt Tabellen an und befüllt Beispieldaten bei leerer Datenbank."""
     conn = get_connection()
     conn.executescript(SCHEMA)
+
+    _ensure_columns(conn, "documents", [
+        ("amount", "REAL"),
+        ("doc_date", "TEXT"),
+        ("creditor", "TEXT"),
+    ])
 
     if conn.execute("SELECT COUNT(*) FROM properties").fetchone()[0] == 0:
         conn.execute(

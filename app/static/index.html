@@ -11,6 +11,7 @@
   <h1>Immobilien-Manager</h1>
   <nav>
     <button data-tab="dashboard" class="active">Dashboard</button>
+    <button data-tab="ai">KI-Eingang</button>
     <button data-tab="properties">Objekte</button>
     <button data-tab="units">Einheiten</button>
     <button data-tab="tenants">Mieter</button>
@@ -23,6 +24,48 @@
   <section id="tab-dashboard" class="tab active">
     <h2>Dashboard</h2>
     <div id="dash-cards" class="cards"></div>
+  </section>
+
+  <section id="tab-ai" class="tab">
+    <h2>KI-Eingang – Dokument auslesen lassen</h2>
+    <div id="ai-status" class="status-line"></div>
+    <div class="upload-row">
+      <input type="file" id="ai-file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg">
+      <button id="ai-extract-btn">Auslesen &amp; vorbefüllen</button>
+    </div>
+    <div id="ai-message" class="msg"></div>
+
+    <div id="ai-form" class="hidden">
+      <h3>Vorschlag der KI – bitte prüfen: Ist das so richtig?</h3>
+      <div class="grid">
+        <label>Ordner
+          <select id="f-folder"></select>
+        </label>
+        <label>Dokumenttyp
+          <input type="text" id="f-doc_type">
+        </label>
+        <label>Titel
+          <input type="text" id="f-title">
+        </label>
+        <label>Kreditor / Absender
+          <input type="text" id="f-creditor">
+        </label>
+        <label>Betrag (EUR)
+          <input type="number" step="0.01" id="f-amount">
+        </label>
+        <label>Datum
+          <input type="date" id="f-doc_date">
+        </label>
+      </div>
+      <details class="preview">
+        <summary>Erkannter Text (Vorschau)</summary>
+        <pre id="f-preview"></pre>
+      </details>
+      <div class="actions">
+        <button id="ai-approve" class="primary">✔ Einpflegen (alles korrekt)</button>
+        <button id="ai-reject" class="danger">✘ Verwerfen</button>
+      </div>
+    </div>
   </section>
 
   <section id="tab-properties" class="tab">
@@ -60,7 +103,7 @@
   <section id="tab-documents" class="tab">
     <h2>Dokumente (Ordner 00–08)</h2>
     <table id="tbl-documents">
-      <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>KI-Status</th></tr></thead>
+      <thead><tr><th>Ordner</th><th>Typ</th><th>Titel</th><th>Kreditor</th><th>Betrag €</th><th>Datum</th><th>KI-Status</th></tr></thead>
       <tbody></tbody>
     </table>
   </section>

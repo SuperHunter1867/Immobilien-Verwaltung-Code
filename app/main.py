@@ -1,31 +1,262 @@
-"""Immobilien-Manager – lokales Backend (Etappe 1).
+"""Immobilien-Manager – lokales Backend (Etappe 1 + 2).
 
-Alles laeuft auf dem eigenen Rechner: SQLite-Datenbank, keine Cloud,
-keine Datenuebertragung nach draussen.
+Alles laeuft auf dem eigenen Rechner: SQLite-Datenbank und lokale KI
+(Ollama unter 127.0.0.1). Keine Cloud, keine Datenuebertragung nach draussen.
 """
-from datetime import date
+import json
+import re
+from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+import httpx
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pypdf import PdfReader
 from pydantic import BaseModel
 
-from db import get_connection, init_db
+from db import CATEGORIES, get_connection, init_db
 
 STATIC_DIR = Path(__file__).parent / "static"
+INBOX_DIR = Path(__file__).resolve().parent.parent / "data" / "inbox"
 
-app = FastAPI(title="Immobilien-Manager", version="0.1.0")
+OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_MODEL = "llama3.1:8b"
+
+app = FastAPI(title="Immobilien-Manager", version="0.2.0")
 
 
 @app.on_event("startup")
 def on_startup() -> None:
     init_db()
+    INBOX_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------------------------------------------------- Helfer
 def to_dicts(rows):
     return [dict(r) for r in rows]
+
+
+FOLDER_CODES = {code: label for code, label in CATEGORIES}
+
+
+# ---------------------------------------------------------------- KI / Ollama
+def ollama_running() -> bool:
+    try:
+        httpx.get(OLLAMA_URL + "/api/tags", timeout=3)
+        return True
+    except Exception:
+        return False
+
+
+def ollama_model_available() -> bool:
+    try:
+        resp = httpx.get(OLLAMA_URL + "/api/tags", timeout=3)
+        models = [m.get("name", "") for m in resp.json().get("models", [])]
+        return any(m.split(":")[0] == OLLAMA_MODEL.split(":")[0] for m in models)
+    except Exception:
+        return False
+
+
+@app.get("/api/ai/status")
+def ai_status():
+    running = ollama_running()
+    return {
+        "ollama_running": running,
+        "model_available": ollama_model_available() if running else False,
+        "model": OLLAMA_MODEL,
+    }
+
+
+def extract_text(file_path: Path) -> str:
+    suffix = file_path.suffix.lower()
+    if suffix == ".pdf":
+        reader = PdfReader(str(file_path))
+        return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    if suffix in (".txt", ".md", ".csv"):
+        return file_path.read_text(encoding="utf-8", errors="ignore").strip()
+    if suffix in (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"):
+        try:
+            import pytesseract
+            from PIL import Image
+
+            return pytesseract.image_to_string(Image.open(file_path), lang="deu").strip()
+        except ImportError:
+            raise HTTPException(
+                422,
+                "Bilddateien benoetigen die OCR-Erweiterung (pytesseract). "
+                "Bitte zunaechst PDF- oder Textdateien nutzen.",
+            )
+    raise HTTPException(415, f"Dateityp {suffix} wird noch nicht unterstuetzt (PDF, TXT, CSV).")
+
+
+def build_prompt(text: str) -> str:
+    folder_list = "\n".join(f"{code} = {label}" for code, label in CATEGORIES)
+    conn = get_connection()
+    props = [r["code"] for r in conn.execute("SELECT code FROM properties")]
+    units = [r["code"] for r in conn.execute("SELECT code FROM units")]
+    conn.close()
+    return f"""Du bist ein Assistent fuer Immobilienverwaltung. Analysiere das folgende Dokument und antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text).
+
+Erlaubte Ordner-Codes:
+{folder_list}
+
+Bekannte Immobilien: {', '.join(props) or 'keine'}
+Bekannte Einheiten: {', '.join(units) or 'keine'}
+
+Antworte mit diesem JSON-Schema:
+{{
+  "doc_type": "Kurztyp wie Rechnung, Kontoauszug, Vertrag, Urkunde, Versicherung, Foto",
+  "folder": "Ordner-Code 00 bis 08",
+  "title": "kurzer sprechender Titel",
+  "creditor": "Absender/Kreditor oder null",
+  "amount": "Betrag als Zahl oder null",
+  "doc_date": "Datum als JJJJ-MM-TT oder null"
+}}
+
+Dokumenttext:
+---
+{text[:6000]}
+---"""
+
+
+def parse_ai_json(content: str) -> dict:
+    match = re.search(r"\{.*\}", content, re.DOTALL)
+    if not match:
+        raise ValueError("Kein JSON in der KI-Antwort")
+    data = json.loads(match.group(0))
+    folder = str(data.get("folder") or "").strip()
+    if folder not in FOLDER_CODES:
+        folder = "00"
+    amount = data.get("amount")
+    try:
+        amount = float(str(amount).replace(",", ".").replace("EUR", "").strip()) if amount else None
+    except ValueError:
+        amount = None
+    doc_date = data.get("doc_date") or None
+    if doc_date:
+        doc_date = str(doc_date)[:10]
+    return {
+        "doc_type": data.get("doc_type") or "Dokument",
+        "folder": folder,
+        "title": data.get("title") or "Unbenanntes Dokument",
+        "creditor": data.get("creditor") or None,
+        "amount": amount,
+        "doc_date": doc_date,
+    }
+
+
+@app.post("/api/ai/extract")
+async def ai_extract(file: UploadFile = File(...)):
+    if not ollama_running():
+        raise HTTPException(
+            503,
+            "Ollama laeuft nicht. Bitte Ollama starten (Startmenue -> Ollama) "
+            "und das Modell laden: ollama pull llama3.1:8b",
+        )
+
+    suffix = Path(file.filename or "datei").suffix.lower() or ".pdf"
+    safe_name = datetime.now().strftime("%Y%m%d-%H%M%S") + suffix
+    file_path = INBOX_DIR / safe_name
+    content = await file.read()
+    file_path.write_bytes(content)
+
+    text = extract_text(file_path)
+    if not text:
+        raise HTTPException(
+            422,
+            "Kein Text gefunden. Bei gescannten Dokumenten ohne Textebene wird "
+            "bald die Bilderkennung ergaenzt. Bitte Datei pruefen.",
+        )
+
+    prompt = build_prompt(text)
+    try:
+        resp = httpx.post(
+            OLLAMA_URL + "/api/chat",
+            json={
+                "model": OLLAMA_MODEL,
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+                "options": {"temperature": 0},
+            },
+            timeout=180,
+        )
+        resp.raise_for_status()
+        ai_content = resp.json()["message"]["content"]
+        proposal = parse_ai_json(ai_content)
+    except httpx.HTTPError:
+        raise HTTPException(503, "Ollama konnte nicht erreicht werden. Laeuft Ollama?")
+    except (ValueError, KeyError, json.JSONDecodeError):
+        raise HTTPException(502, "Die KI-Antwort konnte nicht ausgewertet werden. Bitte erneut versuchen.")
+
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status, "
+            "amount, doc_date, creditor) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                proposal["folder"],
+                proposal["doc_type"],
+                proposal["title"],
+                str(file_path),
+                text,
+                "draft",
+                proposal["amount"],
+                proposal["doc_date"],
+                proposal["creditor"],
+            ),
+        )
+        conn.commit()
+        proposal["id"] = cur.lastrowid
+        proposal["folder_label"] = FOLDER_CODES[proposal["folder"]]
+        proposal["preview"] = text[:500]
+        return proposal
+    finally:
+        conn.close()
+
+
+class DocumentApprove(BaseModel):
+    folder: str
+    doc_type: str
+    title: str
+    creditor: str | None = None
+    amount: float | None = None
+    doc_date: str | None = None
+
+
+@app.patch("/api/documents/{doc_id}/approve")
+def approve_document(doc_id: int, body: DocumentApprove):
+    if body.folder not in FOLDER_CODES:
+        raise HTTPException(400, "Unbekannter Ordner-Code")
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE documents SET folder=?, doc_type=?, title=?, creditor=?, amount=?, "
+            "doc_date=?, ai_status='approved' WHERE id=?",
+            (body.folder, body.doc_type, body.title, body.creditor, body.amount,
+             body.doc_date, doc_id),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Dokument nicht gefunden")
+        conn.commit()
+        return {"status": "approved"}
+    finally:
+        conn.close()
+
+
+@app.patch("/api/documents/{doc_id}/reject")
+def reject_document(doc_id: int):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE documents SET ai_status='rejected' WHERE id=?", (doc_id,)
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Dokument nicht gefunden")
+        conn.commit()
+        return {"status": "rejected"}
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------- Dashboard
@@ -179,7 +410,7 @@ def create_tenant(t: TenantIn):
         conn.close()
 
 
-# ---------------------------------------------------------------- Vertr\u00e4ge
+# ---------------------------------------------------------------- Verträge
 @app.get("/api/leases")
 def list_leases():
     conn = get_connection()
@@ -242,7 +473,8 @@ def list_documents():
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT id, folder, doc_type, title, ai_status FROM documents ORDER BY id DESC"
+            "SELECT id, folder, doc_type, title, ai_status, amount, doc_date, creditor "
+            "FROM documents ORDER BY id DESC"
         ).fetchall()
         return to_dicts(rows)
     finally:

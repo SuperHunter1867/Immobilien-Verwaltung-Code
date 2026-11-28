@@ -1,7 +1,7 @@
 # Immobilien-Manager
 
 Lokale, datenschutzfreundliche Desktop-App zur Immobilienverwaltung:
-SQLite-Datenbank, Dashboard, Vertragsablage und später ein KI-Beleg-Workflow (Ollama, offline).
+SQLite-Datenbank, Dashboard, Vertragsablage und KI-Beleg-Workflow (Ollama, offline).
 
 Die App öffnet ein eigenes Programmfenster (kein Browser nötig). Alles läuft ausschließlich auf dem eigenen Rechner, es werden keine Daten übertragen.
 
@@ -31,6 +31,23 @@ Namensschema: Immobilien `IM01, IM02, ...`; Mietverhältnisse je Immobilie neu b
 
 Die Datenbank liegt unter `data/immobilien.db`. Sichern genügt: einfach diese Datei kopieren.
 
+## KI-Beleg-Workflow (Etappe 2)
+
+Voraussetzung: [Ollama](https://ollama.com) installieren, dann einmal in der Eingabeaufforderung:
+
+```
+ollama pull llama3.1:8b
+```
+
+Ablauf im Reiter **KI-Eingang**:
+
+1. Datei auswählen (PDF, TXT, CSV; Bilder mit OCR-Erweiterung) und auf "Auslesen & vorbefüllen" klicken
+2. Die lokale KI erkennt: Dokumenttyp, Ordner (00–08), Titel, Kreditor, Betrag, Datum
+3. Vorausgefülltes Formular prüfen: "Ist das so richtig?"
+4. **Einpflegen** (übernimmt in die Datenbank) oder **Verwerfen** – nichts landet ungeprüft in der Datenbank
+
+Alle Daten (auch die KI-Verarbeitung) bleiben ausschließlich auf dem Rechner.
+
 ## Troubleshooting
 
 - **"Python wurde nicht gefunden"**: Python installieren und Haken bei "Add python.exe to PATH" setzen, dann Rechner neu starten.
@@ -40,6 +57,7 @@ Die Datenbank liegt unter `data/immobilien.db`. Sichern genügt: einfach diese D
 ## Roadmap
 
 - **Etappe 1 (fertig):** Datenbank, Dashboard, Objekte, Einheiten, Mieter, Verträge, Dokumente
-- **Etappe 2:** Beleg-Workflow (Upload → OCR → lokale KI → Freigabe → Einpflegen), Kosten & Nebenkosten
+- **Etappe 2 (fertig):** KI-Beleg-Workflow (Upload → Texterkennung → Ollama → Freigabe → Einpflegen)
+- **Etappe 2b:** Rechnungen automatisch als Kosten/Nebenkosten verbuchen, Kontoauszüge auswerten (Mieteingänge)
 - **Etappe 3:** Controlling (Rendite, Cashflow, m²-Kosten), Fristen & Erinnerungen
 - **Etappe 4:** Mandanten-Modul (Makler-/Hausverwaltung), Mieteingänge aus Kontoauszügen
