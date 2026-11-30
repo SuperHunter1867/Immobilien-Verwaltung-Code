@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.6.4"
+APP_VERSION = "1.6.5"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -1365,6 +1365,56 @@ def save_settings(body: SettingsIn):
         "hinweis": "Gespeichert. Die Software nutzt diesen Ordner ab dem naechsten Start. "
                    "Bitte bestehende Daten ggf. in diesen Ordner verschieben.",
     }
+
+
+# ---------------------------------------------------------------- Reset (nur Bearbeitungsmodus)
+class AdminReset(BaseModel):
+    confirm: str
+
+@app.post("/api/admin/reset")
+def admin_reset(body: AdminReset):
+    """Setzt die Datenbank komplett auf Null (nur Bearbeitungsmodus).
+    Erfordert die exakte Bestaetigung 'ALLES LOESCHEN'.
+    Die physischen Ablage-Ordner und dort liegende Dokumente bleiben unangetastet."""
+    if body.confirm != "ALLES LOESCHEN":
+        raise HTTPException(
+            400,
+            "Bestaetigung fehlt oder falsch. Bitte exakt 'ALLES LOESCHEN' eingeben "
+            "(Gross-/Kleinschreibung beachten, mit Leerzeichen in der Mitte).",
+        )
+    conn = get_connection()
+    try:
+        # Foreign-Keys waehrend des Resets aus (Tabelle properties wird erst ganz am Ende geleert)
+        conn.execute("PRAGMA foreign_keys = OFF")
+        for t in ["payments", "costs", "documents", "leases", "tenants", "units",
+                  "properties", "rooms", "depot", "insurances", "contacts", "tasks",
+                  "ai_examples", "nk_abrechnungen", "audit_log"]:
+            conn.execute(f"DELETE FROM {t}")
+        try:
+            conn.execute("DELETE FROM sqlite_sequence")
+        except Exception:
+            pass
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = ON")
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(500, f"Reset fehlgeschlagen: {type(exc).__name__}: {exc}")
+    finally:
+        conn.close()
+    # Posteingang leeren (Temporaer-Ordner)
+    for f in INBOX_DIR.glob("*"):
+        try:
+            if f.is_file():
+                f.unlink()
+        except Exception:
+            pass
+    _ensure_physical_folders()
+    conn = get_connection()
+    try:
+        audit(conn, "Datenbank auf Null gesetzt (Bearbeitungsmodus-Reset)")
+    finally:
+        conn.close()
+    return {"ok": True, "message": "Datenbank wurde vollstaendig auf Null gesetzt."}
 
 
 # ---------------------------------------------------------------- Dashboard

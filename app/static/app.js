@@ -1309,6 +1309,20 @@ document.addEventListener("DOMContentLoaded", () => {
         s.structure_missing.join(", ") + ". Bitte im Datenordner anlegen oder Ablage-Ordner pr\u00fcfen.";
     }
   }
+  $("btn-reset-db").addEventListener("click", async () => {
+    if (!confirm("WIRKLICH alles auf Null setzen?\\n\\nDie komplette Datenbank wird geleert: Immobilien, Mieter, Vertr\\u00e4ge, Zahlungen, Rechnungen, Depot, Versicherungen, Kontakte, Aufgaben, Dokumente, KI-Beispiele. Die Posteingangs-Dateien werden gel\\u00f6scht. Die physischen Ablage-Ordner (00-08) bleiben unangetastet.")) return;
+    const word = prompt("Zur Best\\u00e4tigung bitte genau eintippen: ALLES LOESCHEN");
+    if (word !== "ALLES LOESCHEN") { alert("Best\\u00e4tigung falsch oder abgebrochen \u2013 es wurde nichts gel\u00f6scht."); return; }
+    try {
+      const r = await api("/api/admin/reset", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: word })
+      });
+      alert(r.message || "Datenbank wurde auf Null gesetzt.");
+      await loadSettings();
+    } catch (e) { alert("Fehler beim Zur\u00fccksetzen: " + e.message); }
+  });
+
   $("btn-save-settings").addEventListener("click", async () => {
     try {
       await api("/api/settings", {
