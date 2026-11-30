@@ -23,11 +23,14 @@ body {
   margin: 0;
   font-family: "Segoe UI", "Segoe UI Variable", Arial, sans-serif;
   background:
-    radial-gradient(1100px 500px at 90% -10%, rgba(62, 189, 182, 0.12), transparent 55%),
-    radial-gradient(800px 450px at -5% 110%, rgba(62, 189, 182, 0.09), transparent 55%),
-    radial-gradient(520px 320px at 0% 0%, rgba(232, 115, 90, 0.045), transparent 60%),
-    radial-gradient(600px 380px at 100% 105%, rgba(62, 189, 182, 0.05), transparent 60%),
-    var(--bg);
+    radial-gradient(560px 340px at 0% 0%, rgba(62, 189, 182, 0.06), transparent 62%),
+    radial-gradient(600px 380px at 100% 0%, rgba(62, 189, 182, 0.05), transparent 62%),
+    radial-gradient(520px 320px at 0% 100%, rgba(62, 189, 182, 0.045), transparent 62%),
+    radial-gradient(600px 380px at 100% 100%, rgba(62, 189, 182, 0.055), transparent 62%),
+    radial-gradient(460px 280px at 100% 0%, rgba(232, 115, 90, 0.035), transparent 65%),
+    radial-gradient(460px 280px at 0% 100%, rgba(232, 115, 90, 0.028), transparent 65%),
+    linear-gradient(180deg, #f8fafc, #eef2f6 45%, #edf1f5);
+  background-attachment: fixed;
   color: var(--text);
   display: flex;
   min-height: 100vh;
@@ -713,6 +716,14 @@ main { flex: 1; min-width: 0; max-width: none !important; width: 100%; }
 .preview-video { max-width: 100%; max-height: 56vh; border-radius: 8px; background: #000; align-self: center; }
 
 /* ---- Dezente Hintergrund-Schattierungen (Ecken) ---- */
+body::after {
+  content: "";
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(380px 240px at 0% 100%, rgba(232, 115, 90, 0.03), transparent 65%),
+    radial-gradient(380px 240px at 100% 0%, rgba(232, 115, 90, 0.03), transparent 65%);
+}
+
 body::before {
   content: "";
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -758,3 +769,11 @@ body.start-mode::before {
 .cls-box.red.active { border-color: #c62828; background: #fdf1f0; color: #a03030; opacity: 1; }
 
 .preview-video { max-width: 100%; max-height: 56vh; border-radius: 8px; background: #000; align-self: center; }
+/* --- Dezente Schattierungen (v1.8) --- */
+.card-panel { background-image: linear-gradient(180deg, rgba(255,255,255,0.6), rgba(255,255,255,0) 130px); }
+body::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(300px 200px at 100% 0%, rgba(62, 189, 182, 0.03), transparent 70%),
+    radial-gradient(300px 200px at 0% 100%, rgba(62, 189, 189, 0.03), transparent 70%);
+}
