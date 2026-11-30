@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.8.2"
+APP_VERSION = "1.9.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -1434,19 +1434,36 @@ async def analyze_notar(
     except Exception:
         text = ""
 
+    # Grundtueng: Ein Notarvertrag ist eindeutig. Pruefe zuerst, ob das Dokument
+    # ueberhaupt wie ein notarieller Kaufvertrag aussieht (Stichproben im Text).
+    text_lower = text.lower()
+    notar_zeichen = ["kaufvertrag", "notariell", "urkunde", "auflassung", "grundst\u00fcck",
+                     "kaufpreis", "verkaeufer", "verk\u00e4ufer", "ver\u00e4u\u00dferung", "notar",
+                     "eigentumswohnung", "\u00a7 311b"]
+    treffer = sum(1 for z in notar_zeichen if z in text_lower)
+    if text.strip() and treffer < 2:
+        # Nichts ablegen: Datei bleibt zur Sichtpruefung im Posteingang-Ordner liegen
+        raise HTTPException(
+            422, "Das Dokument sieht nicht nach einem Notarvertrag aus (keine typischen Formulierungen wie "
+                 "'Kaufvertrag', 'Auflassung', 'Grundst\u00fcck', 'Kaufpreis' gefunden). Es wurde NICHTS abgelegt. "
+                 f"Die zusammengef\u00fcgte Datei liegt zur Pr\u00fcfung im Posteingang-Ordner: {combined.name}")
+
     prompt = (
         "Du analysierst einen deutschen notariellen Kaufvertrag fuer eine Immobilie.\n"
         "Antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text):\n"
         '{\"strasse\": \"Strasse und Hausnummer oder leer\", \"plz\": \"5-stellige Postleitzahl oder leer\", '
         '\"ort\": \"Ort oder leer\", \"uebergabe\": \"JJJJ-MM-TT oder leer\", '
-        '"datum": "JJJJ-MM-TT oder leer"}\n'
+        '"ist_notarvertrag": true oder false}\n'
         "WICHTIG: Gesucht ist die Adresse des VERKAUFSOBJEKTS (das gekaufte Grundstueck / die gekaufte Wohnung). "
         "Sie steht typischerweise nahe bei Woertern wie 'belegenes Grundstueck', 'Lage des Grundstuecks', "
         "'Kaufobjekt' oder in der Ueberschrift des Vertrags. "
         "NICHT die Adresse des Notars, des Verkaeufers oder des Kaeufers angeben!\n"
         "'plz': die 5-stellige Postleitzahl, die im Text direkt vor dem Ort des Kaufobjekts steht (nicht die PLZ des Notars!).\n"
-        "'uebergabe' ist das Datum der AUFLASSUNG bzw. des Uebergabevertrags (JJJJ-MM-TT), falls erkennbar.\n"
-        "'datum' ist das Datum des Schreibens (Datum des Vertrags, JJJJ-MM-TT), falls erkennbar.\n"
+        "'uebergabe' ist das Datum der AUFLASSUNG bzw. des Uebergabevertrags (JJJJ-MM-TT) \u2013 das Datum,\n"
+        "zu dem der Kauf rechtswirksam wurde / die Uebergabe ins Grundbuch erfolgte. Falls erkennbar.\n"
+        "'ist_notarvertrag': true, wenn das Dokument ein notarieller Kaufvertrag (Grundstuecks-/\n"
+        "Immobilienkauf) ist, sonst false. Pruefe dazu, ob typische Formulierungen vorkommen\n"
+        "(Kaufvertrag, notarielle Urkunde, Auflassung, Grundstueck, Kaufpreis, Verkaeufer/Kaeufer).\n"
         "Nur Werte, die wirklich im Text stehen. NICHT raten; nicht Erkennbares leer lassen."
     )
     full_prompt = prompt + "\n\nVertragstext:\n" + text[:6000]
@@ -1474,9 +1491,15 @@ async def analyze_notar(
             last_error = exc
             continue
 
+    # Grundtueng: Auch die KI muss bestaetigen, dass es ein Notarvertrag ist.
+    if proposal is not None and proposal.get("ist_notarvertrag") is False:
+        raise HTTPException(
+            422, "Die KI erkennt in diesem Dokument keinen notariellen Kaufvertrag. Es wurde NICHTS abgelegt. "
+                 "Bitte pr\u00fcfe, ob du die richtigen Dateien (alle Seiten des Kaufvertrags) eingeworfen hast. "
+                 f"Die zusammengef\u00fcgte Datei liegt zur Pr\u00fcfung im Posteingang-Ordner: {combined.name}")
+
     vorschlag = {"strasse": "", "plz": "", "ort": "", "uebergabe": ""}
     hinweis = None
-    ki_name = ""
     if proposal is None:
         hinweis = ("Die KI konnte den Vertrag nicht auswerten"
                    + (f" ({last_error})" if last_error else "")
@@ -1488,23 +1511,44 @@ async def analyze_notar(
             "ort": (proposal.get("ort") or "").strip(),
             "uebergabe": (proposal.get("uebergabe") or "").strip(),
         }
-        ki_datum = str(proposal.get("datum") or "").strip()
+        ist_nv = proposal.get("ist_notarvertrag")
 
     # Dateiname: KI-Vorschlag, AUSSER Dominik hat selbst einen eingetragen
     final_name = (dateiname or "").strip() if str(dateiname_bearbeitet).lower() in ("1", "true", "yes") else ""
     if not final_name:
-        datum_schreiben = ki_datum
-        if not re.match(r"^\d{4}-\d{2}-\d{2}$", datum_schreiben):
-            datum_schreiben = datetime.now().strftime("%Y-%m-%d")
-        final_name = f"{code}_Notarvertrag_{datum_schreiben}"
+        # Datum = Auflassung (wann der Kauf offiziell wurde / ins Grundbuch ging), Format TT.MM.JJJJ
+        auflassung = str((proposal or {}).get("uebergabe") or "").strip()
+        m_auf = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", auflassung)
+        if m_auf:
+            datum_name = f"{m_auf.group(3)}.{m_auf.group(2)}.{m_auf.group(1)}"
+        else:
+            datum_name = datetime.now().strftime("%d.%m.%Y")
+        final_name = f"{code}_Notarvertrag_{datum_name}"
     final_name = sanitize_filename(final_name) or f"{datetime.now().strftime('%Y-%m-%d')}_Notarvertrag_{code}"
     if not final_name.lower().endswith(".pdf"):
         final_name += ".pdf"
 
-    # Ablegen: Ordner 01 (Urkunden) -> eigener Unterordner je Immobilie
+    # Ablegen: Ordner 01 (Urkunden) -> eigener Unterordner je Immobilie.
+    # Ein Notarvertrag ist eindeutig: Gibt es fuer diesen Code schon einen, wird er
+    # ersetzt (alte Datei + Datenbankeintrag entfernt) -> kein 'V2' moeglich.
     ziel_ordner = folder_dir("01") / code
     ziel_ordner.mkdir(parents=True, exist_ok=True)
-    ziel = unique_path(ziel_ordner / final_name)
+    conn = get_connection()
+    try:
+        alte = conn.execute(
+            "SELECT id, file_path FROM documents WHERE doc_type='Notarvertrag' AND file_path LIKE ?",
+            (str(ziel_ordner) + "%",),
+        ).fetchall()
+        for alt in alte:
+            try:
+                Path(alt["file_path"]).unlink(missing_ok=True)
+            except OSError:
+                pass
+            conn.execute("DELETE FROM documents WHERE id=?", (alt["id"],))
+        conn.commit()
+    finally:
+        conn.close()
+    ziel = ziel_ordner / final_name
     shutil.move(str(combined), str(ziel))
 
     titel = ziel.stem
@@ -1599,8 +1643,11 @@ async def sonstige_vorschlag(
     if not stichwort and not datum:
         return {"dateiname": fallback,
                 "hinweis": "Die KI konnte nichts Vorschlagen \u2013 bitte von Hand anpassen."}
-    if not re.match(r"^\d{4}-\d{2}-\d{2}$", datum):
-        datum = datetime.now().strftime("%Y-%m-%d")
+    m_d = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", datum)
+    if m_d:
+        datum = f"{m_d.group(3)}.{m_d.group(2)}.{m_d.group(1)}"
+    else:
+        datum = datetime.now().strftime("%d.%m.%Y")
     name = sanitize_filename(f"{code}_Sonstige Unterlage_{stichwort or 'Unterlage'}_{datum}")
     return {"dateiname": name}
 
@@ -1826,6 +1873,11 @@ async def create_property(
     city: str = Form(""),
     purchase_date: str = Form(""),
     finanzierung: str = Form(""),
+    grundstueck_flaeche: str = Form(""),
+    wohnflaeche: str = Form(""),
+    zimmer: str = Form(""),
+    garagenstellplaetze: str = Form(""),
+    raeume: str = Form(""),
     notar_doc_id: int = Form(0),
     sonstige_doc_ids: str = Form(""),
 ):
@@ -1856,10 +1908,22 @@ async def create_property(
     try:
         fin = (finanzierung or "").strip().lower()
         fin = fin if fin in ("kredit", "eigen") else None
+
+        def _zahl(raw, als_int=False):
+            raw = (raw or "").strip().replace(".", "").replace(",", ".")
+            if not raw:
+                return None
+            try:
+                return int(float(raw)) if als_int else float(raw)
+            except ValueError:
+                return None
+
         cur = conn.execute(
-            "INSERT INTO properties (code, name, address, plz, city, purchase_date, finanzierung) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (code, name, address or None, plz or None, city or None, purchase_date or None, fin),
+            "INSERT INTO properties (code, name, address, plz, city, purchase_date, finanzierung, "
+            "grundstueck_flaeche, wohnflaeche, zimmer, garagenstellplaetze) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (code, name, address or None, plz or None, city or None, purchase_date or None, fin,
+             _zahl(grundstueck_flaeche), _zahl(wohnflaeche), _zahl(zimmer, True), _zahl(garagenstellplaetze, True)),
         )
         property_id = cur.lastrowid
         for doc_id in doc_ids:
@@ -1870,6 +1934,32 @@ async def create_property(
         raise HTTPException(400, str(exc))
     finally:
         conn.close()
+
+    # Raeume (Kueche, Bad, Wohnraum, Windfang, Terrasse ...) als Flaechen erfassen
+    try:
+        raum_liste = json.loads(raeume) if raeume else []
+    except json.JSONDecodeError:
+        raum_liste = []
+    if isinstance(raum_liste, list):
+        conn = get_connection()
+        try:
+            for ra in raum_liste:
+                if not isinstance(ra, dict):
+                    continue
+                rname = str(ra.get("raum") or "").strip()
+                rflaeche = ra.get("flaeche")
+                if not rname or rflaeche is None:
+                    continue
+                anr = 0.25 if rname.lower() in ("terrasse", "balkon") else 1.0
+                conn.execute(
+                    "INSERT INTO rooms (property_id, liegenschaft, raum, flaeche, anrechnung, bemerkung) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (property_id, name.split(",")[0], rname, float(rflaeche), anr,
+                     "25 % anrechenbar (Standard)" if anr != 1.0 else None),
+                )
+            conn.commit()
+        finally:
+            conn.close()
 
     return {"id": property_id}
 

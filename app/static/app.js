@@ -298,6 +298,15 @@ document.addEventListener("DOMContentLoaded", () => {
       r => leasedByProp[r.id] ? badge("vermietet", "green") : badge("Leerstand", "red"),
       r => r.purchase_date || "\u2013",
       r => {
+        if (!r.finanzierung) {
+          const span = document.createElement("span");
+          span.className = "muted small";
+          span.textContent = "\u2013";
+          return span;
+        }
+        return r.finanzierung === "kredit" ? badge("Kreditfinanziert", "blue") : badge("Eigenfinanziert", "yellow");
+      },
+      r => {
         if (r.notar_doc_id) {
           const b = document.createElement("button");
           b.className = "btn secondary"; b.style.padding = "4px 10px";
@@ -323,6 +332,7 @@ document.addEventListener("DOMContentLoaded", () => {
           btn.type = "button";
           btn.className = "btn secondary"; btn.style.padding = "4px 10px";
           btn.textContent = "\u{1F4C4} " + r.sonstige.length;
+          btn.title = r.sonstige.map(s => s.title).join("\n");
           const menu = document.createElement("div");
           menu.className = "doc-hover-menu";
           r.sonstige.forEach(s => {
@@ -385,6 +395,11 @@ document.addEventListener("DOMContentLoaded", () => {
   function todayStr() {
     const d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function todayDe() {
+    const d = new Date();
+    return String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + d.getFullYear();
   }
 
   // ---- Kacheln: sortieren (◀ ▶), drehen (↻), Grossansicht (Klick) - fuer beide Stufen ----
@@ -529,6 +544,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-notar-label").classList.remove("hidden");
     $("p-step1").classList.remove("hidden");
     $("p-fields").classList.add("hidden");
+    $("p-flaechen").classList.add("hidden");
+    ["f-grundstueck","f-wohnflaeche","f-zimmer","f-kueche","f-bad","f-wohnraum","f-windfang","f-terrasse","f-garagen"].forEach(id => { $(id).value = ""; });
     $("p-sonstige").classList.add("hidden");
     $("p-sonstige-drop").classList.remove("hidden");
     $("p-sonstige-control").classList.add("hidden");
@@ -538,6 +555,12 @@ document.addEventListener("DOMContentLoaded", () => {
     $("form-property").reset();
   }
   $("btn-prop-abbruch").addEventListener("click", closePropForm);
+
+  document.addEventListener("click", ev => {
+    if (!ev.target.closest(".doc-hover-menu") && !ev.target.closest(".doc-hover")) {
+      document.querySelectorAll(".doc-hover-menu.open").forEach(m => m.classList.remove("open"));
+    }
+  });
 
   $("btn-show-prop-form").addEventListener("click", () => {
     $("form-property").classList.toggle("hidden");
@@ -562,6 +585,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-notar-label").classList.remove("hidden");
     $("p-step1").classList.remove("hidden");
     $("p-fields").classList.add("hidden");
+    $("p-flaechen").classList.add("hidden");
+    ["f-grundstueck","f-wohnflaeche","f-zimmer","f-kueche","f-bad","f-wohnraum","f-windfang","f-terrasse","f-garagen"].forEach(id => { $(id).value = ""; });
     $("p-sonstige").classList.add("hidden");
     $("p-sonstige-drop").classList.remove("hidden");
     $("p-sonstige-control").classList.add("hidden");
@@ -577,7 +602,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function onNotarFiles(files) {
     pNotarFiles = files;
     pNotarNameTouched = false;
-    $("p-notar-name").value = ($("p-code").value || "IM00") + "_Notarvertrag_" + todayStr();
+    $("p-notar-name").value = ($("p-code").value || "IM00") + "_Notarvertrag_" + todayDe();
     notarRedraw();
     $("p-notar-control").classList.toggle("hidden", !files.length);
     $("p-notar-done").classList.add("hidden");
@@ -651,9 +676,31 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-notar-drop").classList.add("hidden");
     $("p-notar-done").classList.add("hidden");
     $("p-fields").classList.add("hidden");
+    $("p-flaechen").classList.remove("hidden");
+    $("p-flaechen").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setMsg("Auswahl best\u00e4tigt. Jetzt die Fl\u00e4chen und R\u00e4ume pflegen und \u201eSpeichern\u201c klicken.");
+  });
+
+  // ---- Stufe 2b: Flaechen und Raeume (von Hand) ----
+  $("p-flaechen-zurueck").addEventListener("click", () => {
+    $("p-flaechen").classList.add("hidden");
+    $("p-fields").classList.remove("hidden");
+    $("p-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setMsg("Zur\u00fcck bei den Stammdaten \u2013 \u00e4ndern und wieder \u201eAuswahl best\u00e4tigen\u201c klicken.");
+  });
+
+  $("p-flaechen-save").addEventListener("click", () => {
+    $("p-flaechen").classList.add("hidden");
     $("p-sonstige").classList.remove("hidden");
     $("p-sonstige").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    setMsg("Auswahl best\u00e4tigt. Jetzt optional sonstige Unterlagen einspielen \u2013 oder unten \u201eObjekt anlegen\u201c klicken.");
+    setMsg("Fl\u00e4chen gespeichert. Jetzt optional sonstige Unterlagen einspielen \u2013 oder \u201eObjekt anlegen\u201c.");
+  });
+
+  $("p-sonstige-zurueck").addEventListener("click", () => {
+    $("p-sonstige").classList.add("hidden");
+    $("p-fields").classList.remove("hidden");
+    $("p-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setMsg("Zur\u00fcck bei den Stammdaten \u2013 \u00e4ndern und wieder \u201eAuswahl best\u00e4tigen\u201c klicken.");
   });
 
   // ---- Stufe 3: Sonstige Unterlagen (Schleife: einwerfen -> ablegen -> naechste) ----
@@ -673,7 +720,7 @@ document.addEventListener("DOMContentLoaded", () => {
     pSonsFiles.forEach(f => fd.append("files", f));
     fd.append("code", $("p-code").value);
     api("/api/properties/sonstige-vorschlag", { method: "POST", body: fd }).then(r => {
-      if (!pSonsNameTouched) $("p-sonstige-name").value = r.dateiname || (($("p-code").value || "IM00") + "_Sonstige Unterlage_Unterlage_" + todayStr());
+      if (!pSonsNameTouched) $("p-sonstige-name").value = r.dateiname || (($("p-code").value || "IM00") + "_Sonstige Unterlage_Unterlage_" + todayDe());
       $("p-sonstige-name").placeholder = "";
       if (r.hinweis) setMsg(r.hinweis);
     }).catch(e => {
@@ -739,6 +786,17 @@ document.addEventListener("DOMContentLoaded", () => {
       fd.append("city", $("p-city").value || "");
       fd.append("purchase_date", $("p-purchase_date").value || "");
       fd.append("finanzierung", pFinanzierung || "");
+      fd.append("grundstueck_flaeche", $("f-grundstueck").value || "");
+      fd.append("wohnflaeche", $("f-wohnflaeche").value || "");
+      fd.append("zimmer", $("f-zimmer").value || "");
+      fd.append("garagenstellplaetze", $("f-garagen").value || "");
+      fd.append("raeume", JSON.stringify([
+        { raum: "K\u00fcche", flaeche: parseFloat(($("f-kueche").value || "").replace(",", ".")) },
+        { raum: "Bad", flaeche: parseFloat(($("f-bad").value || "").replace(",", ".")) },
+        { raum: "Wohnraum", flaeche: parseFloat(($("f-wohnraum").value || "").replace(",", ".")) },
+        { raum: "Windfang", flaeche: parseFloat(($("f-windfang").value || "").replace(",", ".")) },
+        { raum: "Terrasse", flaeche: parseFloat(($("f-terrasse").value || "").replace(",", ".")) },
+      ].filter(r => !isNaN(r.flaeche))));
       fd.append("notar_doc_id", pNotarDocId || 0);
       fd.append("sonstige_doc_ids", sonstigeDocIds.join(","));
       await api("/api/properties", { method: "POST", body: fd });
@@ -1429,7 +1487,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const er = document.createElement("tr");
     er.className = "expand-row";
     const td = document.createElement("td");
-    td.colSpan = 6;
+    td.colSpan = 7;
     if (!rooms.length) {
       td.innerHTML = "<span class='muted'>Keine Flächen erfasst.</span>";
     } else {
@@ -1799,6 +1857,119 @@ document.addEventListener("DOMContentLoaded", () => {
       alert("Ablage-Ordner gespeichert: " + $("s-data_root").value);
     } catch (e) { alert("Fehler: " + e.message); }
   });
+
+  // ---------------------------------------------------------------- Landkarte (komplett lokal, offline)
+  function deProj() {
+    const PHI1 = 48 * Math.PI / 180, PHI2 = 54 * Math.PI / 180, LAM0 = 10.5 * Math.PI / 180;
+    const nn = Math.log(Math.cos(PHI1) / Math.cos(PHI2)) /
+      Math.log(Math.tan(Math.PI / 4 + PHI2 / 2) / Math.tan(Math.PI / 4 + PHI1 / 2));
+    const FF = Math.cos(PHI1) * Math.pow(Math.tan(Math.PI / 4 + PHI1 / 2), nn) / nn;
+    const RHO0 = FF / Math.pow(Math.tan(Math.PI / 4 + (51 * Math.PI / 180) / 2), nn);
+    return (lon, lat) => {
+      const lam = lon * Math.PI / 180, phi = lat * Math.PI / 180;
+      const rho = FF / Math.pow(Math.tan(Math.PI / 4 + phi / 2), nn);
+      return [rho * Math.sin(nn * (lam - LAM0)), RHO0 - rho * Math.cos(nn * (lam - LAM0))];
+    };
+  }
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+
+  function buildKarte(props) {
+    const stage = $("map-stage");
+    stage.innerHTML = "";
+    if (!window.DE_KARTE) { stage.textContent = "Kartendaten fehlen (karte_daten.js)."; return; }
+    const P = deProj();
+
+    // Blickgrenzen aus allen Bundeslaender-Koordinaten
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    DE_KARTE.laender.forEach(l => {
+      const ms = l.path.match(/-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?/g) || [];
+      ms.forEach(s => {
+        const [x, y] = s.split(",").map(Number);
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      });
+    });
+    const pad = 18;
+    const vb = [minX - pad, minY - pad, (maxX - minX) + 2 * pad, (maxY - minY) + 2 * pad];
+
+    const svg = svgEl("svg", { viewBox: vb.join(" "), role: "img" });
+    svg.classList.add("de-map");
+
+    // Bundeslaender
+    DE_KARTE.laender.forEach(l => {
+      svg.appendChild(svgEl("path", { d: l.path, class: "de-land", "data-name": l.name }));
+    });
+
+    // Fluesse
+    DE_KARTE.fluesse.forEach(fl => {
+      const pts = fl.lonlat.map(([lon, lat]) => P(lon, lat).map(v => v.toFixed(1)).join(",")).join(" ");
+      svg.appendChild(svgEl("polyline", { points: pts, class: "de-fluss" }));
+    });
+
+    // Staedte
+    DE_KARTE.staedte.forEach(st => {
+      const [x, y] = P(st.lon, st.lat);
+      svg.appendChild(svgEl("circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: st.gross ? 3.4 : 2.2, class: "de-stadt" + (st.gross ? " gross" : "") }));
+      const t = svgEl("text", { x: (x + 4.5).toFixed(1), y: (y + 3).toFixed(1), class: "de-stadt-name" + (st.gross ? " gross" : "") });
+      t.textContent = st.name;
+      svg.appendChild(t);
+    });
+
+    // Pinnadeln fuer die Immobilien (Verortung ueber die PLZ)
+    const proPlz = {};
+    props.forEach(pr => {
+      const z = (pr.plz || "").trim();
+      if (!z) return;
+      (proPlz[z] = proPlz[z] || []).push(pr);
+    });
+    let ohnePlz = [];
+    Object.entries(proPlz).forEach(([z, liste]) => {
+      const ko = DE_KARTE.plz[z];
+      if (!ko) { ohnePlz.push(...liste); return; }
+      const [lat, lon] = ko;
+      liste.forEach((pr, idx) => {
+        const [px, py] = P(lon, lat);
+        const dx = idx * 9, dy = -idx * 7;  // mehrere Objekte in einer PLZ versetzen
+        const g = svgEl("g", { class: "de-pin", transform: `translate(${(px + dx).toFixed(1)},${(py + dy).toFixed(1)})` });
+        g.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 7, class: "de-pin-kopf" }));
+        g.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 2.6, class: "de-pin-punkt" }));
+        const t = svgEl("text", { x: 0, y: -11, class: "de-pin-label" });
+        t.textContent = pr.code;
+        g.appendChild(t);
+        const tt = svgEl("title");
+        tt.textContent = pr.code + " \u2013 " + ((pr.address || "") + ", " + [pr.plz, pr.city].filter(Boolean).join(" "));
+        g.appendChild(tt);
+        svg.appendChild(g);
+      });
+    });
+
+    stage.appendChild(svg);
+
+    if (ohnePlz.length) {
+      const hin = document.createElement("p");
+      hin.className = "hint";
+      hin.textContent = "Nicht verortet (PLZ unbekannt): " + ohnePlz.map(pr => pr.code).join(", ");
+      stage.appendChild(hin);
+    }
+    if (!props.length) {
+      const hin = document.createElement("p");
+      hin.className = "hint";
+      hin.textContent = "Noch keine Immobilien angelegt.";
+      stage.appendChild(hin);
+    }
+  }
+
+  $("btn-karte").addEventListener("click", () => {
+    buildKarte(cachedProperties);
+    $("map-overlay").classList.remove("hidden");
+  });
+  $("map-zurueck").addEventListener("click", () => $("map-overlay").classList.add("hidden"));
 
   showPage("start");
 });

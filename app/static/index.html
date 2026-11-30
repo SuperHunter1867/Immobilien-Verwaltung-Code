@@ -115,7 +115,7 @@
   <section id="page-objects" class="page">
     <div class="page-head"><h1>Immobilienbestand</h1>
       <button class="btn primary" id="btn-show-prop-form">＋ Neue Immobilie</button>
-      <button class="btn danger hidden" id="btn-prop-abbruch" title="Formular schließen, nichts wird gespeichert">Doch nicht</button>
+      <button class="btn danger hidden" id="btn-prop-abbruch" title="Formular schließen, nichts wird gespeichert">Erfassung abbrechen</button>
     </div>
     <form id="form-property" class="form-panel hidden">
       <h3>Neues Objekt anlegen</h3>
@@ -129,7 +129,7 @@
         <input type="file" id="p-notarvertrag" multiple required accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
       </div>
       <div id="p-notar-control" class="hidden">
-        <h4 class="sub-head">Kontrolle – Sortiere den Notarvertrag</h4>
+        <h4 class="sub-head">Kontrolle – Sortiere die Dateien des Notarvertrages.</h4>
         <div id="p-notar-pages" class="pages-row"></div>
         <label class="dz-label">Vorschlag eines Dateinamens:<input id="p-notar-name"></label>
         <div class="actions">
@@ -143,7 +143,7 @@
         <button type="button" id="p-notar-open" class="btn secondary">📄 Notarvertrag ansehen</button>
       </div>
       <div id="p-fields" class="hidden">
-        <h4 class="sub-head">Daten laut Notarvertrag – bitte prüfen:</h4>
+        <h4 class="sub-head">Stammdaten laut Notarvertrag – bitte prüfen:</h4>
         <div class="grid">
           <label>Straße und Nummer<input id="p-address" required></label>
           <label>Postleitzahl<input id="p-plz" required inputmode="numeric" maxlength="5" placeholder="z. B. 39317"></label>
@@ -158,16 +158,35 @@
         </div>
         <div class="actions"><button type="submit" class="btn primary">Auswahl bestätigen</button></div>
       </div>
+      <div id="p-flaechen" class="hidden">
+        <h4 class="sub-head">Flächen und Räume – bitte von Hand pflegen:</h4>
+        <p class="hint">Diese Angaben stehen nicht im Notarvertrag. Grundstücksfläche zuerst, dann die Wohnfläche mit ihren Räumen.</p>
+        <div class="grid">
+          <label>Grundstücksfläche (m²)<input id="f-grundstueck" inputmode="decimal" placeholder="z. B. 850"></label>
+          <label>Wohnfläche (m²)<input id="f-wohnflaeche" inputmode="decimal" placeholder="z. B. 142,5"></label>
+          <label>Anzahl Zimmer<input id="f-zimmer" inputmode="numeric" placeholder="z. B. 6"></label>
+          <label>Küche (m²)<input id="f-kueche" inputmode="decimal"></label>
+          <label>Bad (m²)<input id="f-bad" inputmode="decimal"></label>
+          <label>Wohnraum (m²)<input id="f-wohnraum" inputmode="decimal"></label>
+          <label>Windfang (m²)<input id="f-windfang" inputmode="decimal"></label>
+          <label>Terrasse (m²)<input id="f-terrasse" inputmode="decimal"></label>
+          <label>Garagenstellplätze (Anzahl)<input id="f-garagen" inputmode="numeric" placeholder="z. B. 2"></label>
+        </div>
+        <div class="actions">
+          <button type="button" id="p-flaechen-zurueck" class="btn secondary">↩ Zurück zu den Stammdaten</button>
+          <button type="button" id="p-flaechen-save" class="btn primary">Speichern</button>
+        </div>
+      </div>
       <div id="p-sonstige" class="hidden">
         <h4 class="sub-head">Sonstige Unterlagen (optional)</h4>
-        <p class="hint">Je zusammenhängende Unterlage einzeln einspielen: erst einwerfen, prüfen, „Datei ablegen“ – danach die nächste.</p>
+        <p class="hint">Je zusammenhängende Unterlage einzeln einspielen.</p>
         <div id="p-sonstige-drop" class="dropzone small-dropzone">
           <span class="dz-icon">⇩</span>
           <span class="dz-text">Sonstige Unterlagen hierher ziehen oder klicken zum Auswählen (mehrere Bilder/PDF möglich)</span>
           <input type="file" id="p-sonstige-files" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
         </div>
         <div id="p-sonstige-control" class="hidden">
-          <h4 class="sub-head">Kontrolle – Sortiere die Sonstige Unterlage</h4>
+          <h4 class="sub-head">Kontrolle – Sortiere die Dateien der sonstigen Unterlage.</h4>
           <div id="p-sonstige-pages" class="pages-row"></div>
           <label class="dz-label">Vorschlag eines Dateinamens:<input id="p-sonstige-name"></label>
           <div class="actions">
@@ -176,15 +195,28 @@
           </div>
         </div>
         <ul id="p-sonstige-list" class="hint" style="margin: 6px 0 0; padding-left: 18px;"></ul>
-        <div class="actions"><button type="button" id="p-sonstige-save" class="btn primary">Objekt anlegen</button></div>
+        <div class="actions">
+          <button type="button" id="p-sonstige-zurueck" class="btn secondary">↩ Zurück zu den Stammdaten</button>
+          <button type="button" id="p-sonstige-save" class="btn primary">Objekt anlegen</button>
+        </div>
       </div>
     </form>
     <div id="prop-ai-status" class="status-line subtle corner-status"></div>
     <div class="table-wrap">
       <table id="tbl-properties">
-        <thead><tr><th>Code</th><th>Adresse</th><th>Status</th><th>Übergabedatum</th><th>Notarvertrag</th><th>Sonstige Unterlagen</th></tr></thead>
+        <thead><tr><th>Code</th><th>Adresse</th><th>Status</th><th>Übergabedatum</th><th>Finanzierung</th><th>Notarvertrag</th><th>Sonstige Unterlagen</th></tr></thead>
         <tbody></tbody>
       </table>
+    </div>
+    <div class="actions" style="margin-top: 14px;">
+      <button type="button" id="btn-karte" class="btn secondary">📍 Landkarte</button>
+    </div>
+
+    <div id="map-overlay" class="map-overlay hidden">
+      <div class="map-topbar">
+        <button type="button" id="map-zurueck" class="btn secondary">↩ Zurück – Übersicht Immobilienbestand</button>
+      </div>
+      <div id="map-stage" class="map-stage"></div>
     </div>
   </section>
 
@@ -582,6 +614,7 @@
   </section>
 </main>
 
+<script src="/static/karte_daten.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

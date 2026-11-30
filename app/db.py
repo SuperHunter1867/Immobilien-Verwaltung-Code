@@ -70,6 +70,10 @@ def write_data_marker(path: Path) -> None:
         pass
 
 FOLDER_ORDER = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "99"]
+# Aktive Ordner (Auswahl + Neuanlage). 00/03/08/99 werden NICHT mehr automatisch angelegt.
+ACTIVE_FOLDERS = ["01", "02", "04", "05", "06", "07"]
+LEGACY_FOLDER_PREFIXES = ("00 ", "03 ", "08 ", "99 ")
+LEGACY_BARE_FOLDERS = ("00", "03", "08", "99")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS properties (
@@ -300,10 +304,21 @@ def folder_dir(folder_code: str) -> Path:
 
 
 def _ensure_physical_folders() -> None:
-    """Legt die physische Ordnerstruktur an (Windows-Explorer), falls sie fehlt."""
-    for code in FOLDER_ORDER:
+    """Legt die physische Ordnerstruktur an (Windows-Explorer), falls sie fehlt.
+
+    Nur die 6 aktiven Ordner werden angelegt. Alte, KOMPLETT LEERE Zusatzordner
+    (00/03/08/99) werden beim Start entfernt, damit die Ablage aufgeraeumt bleibt."""
+    for code in ACTIVE_FOLDERS:
         d = DATA_DIR / FOLDER_LABELS.get(code, code)
         d.mkdir(parents=True, exist_ok=True)
+    # Aufraeumen: leere Alt-Ordner (00/03/08/99) entfernen - mit und ohne Namenszusatz
+    for d in DATA_DIR.iterdir():
+        if d.is_dir() and (d.name.startswith(LEGACY_FOLDER_PREFIXES) or d.name in LEGACY_BARE_FOLDERS):
+            try:
+                if not any(d.iterdir()):
+                    d.rmdir()
+            except OSError:
+                pass  # nicht leer oder gesperrt -> unangetastet lassen
 
 
 def get_setting(key: str, default: str = "") -> str:
@@ -348,6 +363,10 @@ def init_db() -> None:
     _ensure_columns(conn, "properties", [
         ("plz", "TEXT"),
         ("finanzierung", "TEXT"),
+        ("grundstueck_flaeche", "REAL"),
+        ("wohnflaeche", "REAL"),
+        ("zimmer", "INTEGER"),
+        ("garagenstellplaetze", "INTEGER"),
     ])
     _ensure_columns(conn, "documents", [
         ("amount", "REAL"),

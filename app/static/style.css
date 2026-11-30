@@ -778,8 +778,10 @@ body.start-mode::before {
 .doc-hover-item { text-align: left; border: 0; background: transparent; padding: 6px 9px; border-radius: 6px; cursor: pointer; font-size: 0.84rem; color: #33414f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-hover-item:hover { background: #eef4f8; }
 
-/* ---- Vorschlag eines Dateinamens: Schreibflaeche ueber die volle Breite ---- */
-#p-notar-name, #p-sonstige-name { width: 100%; max-width: none; }
+/* ---- Vorschlag eines Dateinamens: haelftige Schreibflaeche, Label fett + Abstand ---- */
+#p-notar-name, #p-sonstige-name { width: 52%; max-width: none; }
+#p-notar-control .dz-label, #p-sonstige-control .dz-label { font-weight: 700; color: #2e3d4c; margin: 14px 0 6px; }
+#p-notar-control .actions, #p-sonstige-control .actions { margin-top: 18px; }
 
 /* ---- Finanzierung: Kreditfinanziert (blau) / Eigenfinanziert (gelb) ---- */
 .finanz-row { display: flex; gap: 8px; }
@@ -794,3 +796,23 @@ body.start-mode::before {
 /* ---- Hover-Menue Sonstige Unterlagen: laeuft ueber den Tabellenrand (fixed am Body) ---- */
 .doc-hover-menu { display: none; position: fixed; z-index: 300; top: 0; left: 0; min-width: 260px; max-width: 460px; background: #fff; border: 1px solid #dfe6ec; border-radius: 9px; box-shadow: 0 10px 30px rgba(38, 48, 59, 0.18); padding: 6px; }
 .doc-hover-menu.open { display: flex; flex-direction: column; gap: 2px; }
+
+.badge.yellow { background: rgba(250, 204, 21, 0.18); color: #854d0e; border: 1px solid rgba(217, 164, 6, 0.45); }
+
+/* ---- Deutschland-Landkarte (komplett lokal, offline) ---- */
+.map-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 236px; z-index: 150; background: #f4f7fa; padding: 16px 22px; overflow: auto; }
+.map-overlay.hidden { display: none; }
+.map-topbar { display: flex; justify-content: flex-start; margin-bottom: 12px; }
+.map-stage { background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 1px 2px rgba(38, 48, 59, 0.05), 0 8px 24px rgba(38, 48, 59, 0.07); }
+.map-stage svg.de-map { width: 100%; height: auto; display: block; }
+.de-land { fill: #fbfcfd; stroke: #9aa8b5; stroke-width: 1.1; stroke-linejoin: round; }
+.de-land:hover { fill: #eef6f8; }
+.de-fluss { fill: none; stroke: #9fc8e8; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.de-stadt { fill: #5b6b7b; }
+.de-stadt.gross { fill: #33414f; }
+.de-stadt-name { font-size: 9.5px; fill: #5b6b7b; paint-order: stroke; stroke: #ffffff; stroke-width: 2.4px; stroke-linejoin: round; pointer-events: none; }
+.de-stadt-name.gross { font-size: 12.5px; font-weight: 700; fill: #2e3d4c; }
+.de-pin { cursor: pointer; }
+.de-pin-kopf { fill: #d9534f; stroke: #ffffff; stroke-width: 2.2; }
+.de-pin-punkt { fill: #ffffff; }
+.de-pin-label { font-size: 11px; font-weight: 800; fill: #2e3d4c; text-anchor: middle; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
