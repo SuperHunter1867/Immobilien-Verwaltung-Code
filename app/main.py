@@ -17,7 +17,7 @@ from email import policy
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pypdf import PdfReader, PdfWriter
@@ -1375,16 +1375,15 @@ class AdminReset(BaseModel):
 def admin_reset(body: AdminReset):
     """Setzt die Datenbank komplett auf Null (nur Bearbeitungsmodus).
     Erfordert die exakte Bestaetigung 'ALLES LOESCHEN'.
-    Die physischen Ablage-Ordner und dort liegende Dokumente bleiben unangetastet."""
+    Physische Ablage-Ordner bleiben unangetastet."""
     if body.confirm != "ALLES LOESCHEN":
         raise HTTPException(
             400,
             "Bestaetigung fehlt oder falsch. Bitte exakt 'ALLES LOESCHEN' eingeben "
-            "(Gross-/Kleinschreibung beachten, mit Leerzeichen in der Mitte).",
+            "(Gross-/Kleinschreibung beachten).",
         )
     conn = get_connection()
     try:
-        # Foreign-Keys waehrend des Resets aus (Tabelle properties wird erst ganz am Ende geleert)
         conn.execute("PRAGMA foreign_keys = OFF")
         for t in ["payments", "costs", "documents", "leases", "tenants", "units",
                   "properties", "rooms", "depot", "insurances", "contacts", "tasks",
@@ -1401,7 +1400,6 @@ def admin_reset(body: AdminReset):
         raise HTTPException(500, f"Reset fehlgeschlagen: {type(exc).__name__}: {exc}")
     finally:
         conn.close()
-    # Posteingang leeren (Temporaer-Ordner)
     for f in INBOX_DIR.glob("*"):
         try:
             if f.is_file():
@@ -1528,21 +1526,86 @@ def list_properties():
 
 
 @app.post("/api/properties", status_code=201)
-def create_property(p: PropertyIn):
+async def create_property(
+    code: str = Form(...),
+    address: str = Form(""),
+    plz: str = Form(""),
+    city: str = Form(""),
+    purchase_date: str = Form(""),
+    purchase_price: str = Form(""),
+    notarvertrag: UploadFile | None = File(None),
+    sonstige: list[UploadFile] = File([]),
+):
+    """Neue Immobilie anlegen. Notarvertrag ist Pflichtfeld und wird sofort
+    in Ordner 01 (Urkunden) abgelegt; sonstige/historische Unterlagen optional."""
+    code = (code or "").strip()
+    if not code:
+        raise HTTPException(400, "Code fehlt (IM01, IM02, ...).")
+
+    # Kaufpreis im deutschen Format ("100.000,50") lesen
+    price = None
+    raw = (purchase_price or "").strip()
+    if raw:
+        try:
+            price = float(raw.replace(".", "").replace(",", "."))
+        except ValueError:
+            raise HTTPException(
+                400, f"Kaufpreis nicht lesbar: '{raw}'. Bitte z. B. 100.000,50 eingeben.")
+
+    if notarvertrag is None or not notarvertrag.filename:
+        raise HTTPException(400, "Notarvertrag ist ein Pflichtfeld. Bitte die Datei auswählen.")
+
+    address = address.strip()
+    plz = plz.strip()
+    city = city.strip()
+    name = ", ".join(x for x in [address, " ".join(x for x in [plz, city] if x)] if x) or code
+
     conn = get_connection()
     try:
         cur = conn.execute(
-            "INSERT INTO properties (code, name, address, city, purchase_date, purchase_price) "
-            "VALUES (?,?,?,?,?,?)",
-            (p.code, p.name, p.address, p.city, p.purchase_date, p.purchase_price),
+            "INSERT INTO properties (code, name, address, plz, city, purchase_date, purchase_price) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (code, name, address or None, plz or None, city or None,
+             purchase_date or None, price),
         )
+        property_id = cur.lastrowid
         conn.commit()
-        return {"id": cur.lastrowid}
     except Exception as exc:
         conn.rollback()
         raise HTTPException(400, str(exc))
     finally:
         conn.close()
+
+    # Notarvertrag (Pflicht) + sonstige/historische Unterlagen: sofort in Ordner 01 (Urkunden)
+    datum = purchase_date or datetime.now().strftime("%Y-%m-%d")
+    urkunden = folder_dir("01")
+
+    async def _ablegen(up: UploadFile, doc_type: str) -> int:
+        suffix = Path(up.filename or "datei.pdf").suffix or ".pdf"
+        ziel = unique_path(urkunden / (sanitize_filename(f"{datum}_{doc_type}_{code}") + suffix))
+        ziel.write_bytes(await up.read())
+        conn = get_connection()
+        try:
+            cur = conn.execute(
+                "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status, property_id) "
+                "VALUES ('01', ?, ?, ?, '', 'approved', ?)",
+                (doc_type, f"{doc_type} {code} – {name}", str(ziel), property_id),
+            )
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+    try:
+        await _ablegen(notarvertrag, "Notarvertrag")
+        for f in sonstige:
+            if f and f.filename:
+                await _ablegen(f, "Sonstige Unterlage")
+    except Exception as exc:
+        raise HTTPException(
+            500, f"Notarvertrag konnte nicht in Ordner 01 abgelegt werden: {type(exc).__name__}: {exc}")
+
+    return {"id": property_id}
 
 
 # ---------------------------------------------------------------- Einheiten

@@ -275,35 +275,37 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     const leasedByProp = {};
     cachedUnits.forEach(u => { if (u.status === "vermietet") leasedByProp[u.property_id] = true; });
+    const adresse = r => [r.address, [r.plz, r.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "\u2013";
     fill("tbl-properties", cachedProperties, [
-      r => r.code,
-      r => r.name,
-      r => r.address || "\u2013",
+      r => {
+        const span = document.createElement("span");
+        span.className = "code-badge";
+        span.textContent = r.code;
+        span.title = adresse(r);
+        return span;
+      },
+      r => adresse(r),
       r => leasedByProp[r.id] ? badge("vermietet", "green") : badge("frei", "blue"),
-      r => activeByProp[r.id] ? eur(activeByProp[r.id]) : "\u2013",
       r => r.purchase_date || "\u2013",
-      r => r.purchase_price == null ? "\u2013" : eur(r.purchase_price)
-    ]);
-    const tbP = document.querySelector("#tbl-properties tbody");
-    cachedProperties.forEach((r, i) => {
-      const tr = tbP.children[i];
-      if (!tr) return;
-      const td = document.createElement("td");
-      if (r.notar_doc_id) {
-        const b = document.createElement("button");
-        b.className = "btn secondary"; b.style.padding = "4px 10px";
-        b.textContent = "\u{1F4DC} Notarvertrag \u00f6ffnen";
-        b.title = r.notar_title || "";
-        b.addEventListener("click", async () => {
-          try { await api("/api/documents/" + r.notar_doc_id + "/open", { method: "POST" }); }
-          catch (e) { alert("Fehler: " + e.message); }
-        });
-        td.appendChild(b);
-      } else {
-        td.innerHTML = "<span class='muted small'>Notarvertrag noch in Ordner 01 ablegen</span>";
+      r => r.purchase_price == null ? "\u2013" : eur(r.purchase_price),
+      r => {
+        if (r.notar_doc_id) {
+          const b = document.createElement("button");
+          b.className = "btn secondary"; b.style.padding = "4px 10px";
+          b.textContent = "\u{1F4DC} \u00d6ffnen";
+          b.title = r.notar_title || "";
+          b.addEventListener("click", async () => {
+            try { await api("/api/documents/" + r.notar_doc_id + "/open", { method: "POST" }); }
+            catch (e) { alert("Fehler: " + e.message); }
+          });
+          return b;
+        }
+        const span = document.createElement("span");
+        span.className = "muted small";
+        span.textContent = "Noch ablegen";
+        return span;
       }
-      tr.appendChild(td);
-    });
+    ]);
     const tbodyP = document.querySelector("#tbl-properties tbody");
     [...tbodyP.children].forEach((tr, i) => {
       const r = cachedProperties[i];
@@ -313,6 +315,36 @@ document.addEventListener("DOMContentLoaded", () => {
       tr.addEventListener("click", () => toggleFlaechen(r, tr));
     });
   }
+
+  // Kaufpreis im deutschen Format anzeigen (z. B. 100.000,50)
+  $("p-purchase_price").addEventListener("blur", () => {
+    const raw = $("p-purchase_price").value.trim();
+    if (!raw) return;
+    const n = parseFloat(raw.replace(/\./g, "").replace(",", "."));
+    if (!isNaN(n)) $("p-purchase_price").value =
+      n.toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  });
+
+  $("form-property").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      const nv = $("p-notarvertrag").files[0];
+      if (!nv) { alert("Notarvertrag ist ein Pflichtfeld. Bitte die Datei ausw\u00e4hlen."); return; }
+      const fd = new FormData();
+      fd.append("code", $("p-code").value);
+      fd.append("address", $("p-address").value || "");
+      fd.append("plz", $("p-plz").value || "");
+      fd.append("city", $("p-city").value || "");
+      fd.append("purchase_date", $("p-purchase_date").value || "");
+      fd.append("purchase_price", $("p-purchase_price").value || "");
+      fd.append("notarvertrag", nv);
+      [...$("p-sonstige").files].forEach(f => fd.append("sonstige", f));
+      await api("/api/properties", { method: "POST", body: fd });
+      $("form-property").classList.add("hidden");
+      $("form-property").reset();
+      await loadObjects();
+    } catch (err) { alert("Fehler: " + err.message); }
+  });
 
   $("btn-show-prop-form").addEventListener("click", () => {
     $("form-property").classList.toggle("hidden");
@@ -330,7 +362,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const byTenant = {};
     leases.forEach(l => { (byTenant[l.tenant_id] = byTenant[l.tenant_id] || []).push(l); });
     fill("tbl-tenants", rows, [
-      r => (byTenant[r.id] || []).map(l => l.code).join(", ") || "–",
+      r => {
+        const codes = (byTenant[r.id] || []).map(l => l.code);
+        if (!codes.length) return "–";
+        const wrap = document.createElement("span");
+        codes.forEach(c => {
+          const b = document.createElement("span");
+          b.className = "code-badge";
+          b.textContent = c;
+          wrap.appendChild(b);
+        });
+        return wrap;
+      },
       r => { const span = document.createElement("span"); span.className = "link-like"; span.textContent = r.name; return span; },
       r => r.email || "–", r => r.phone || "–"
     ]);

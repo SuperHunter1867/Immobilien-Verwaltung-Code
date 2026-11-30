@@ -345,6 +345,9 @@ def init_db() -> None:
     for code in FOLDER_ORDER:
         folder_dir(code)
 
+    _ensure_columns(conn, "properties", [
+        ("plz", "TEXT"),
+    ])
     _ensure_columns(conn, "documents", [
         ("amount", "REAL"),
         ("doc_date", "TEXT"),

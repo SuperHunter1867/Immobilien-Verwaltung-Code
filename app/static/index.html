@@ -119,18 +119,20 @@
     <form id="form-property" class="form-panel hidden">
       <h3>Neues Objekt anlegen</h3>
       <div class="grid">
-        <label>Code (automatisch: IM01, IM02 ...)<input id="p-code" required readonly></label>
-        <label>Name<input id="p-name" required></label>
-        <label>Straße / Nr.<input id="p-address"></label>
-        <label>Ort<input id="p-city"></label>
-        <label>Kaufdatum<input type="date" id="p-purchase_date"></label>
-        <label>Kaufpreis (EUR)<input type="number" step="0.01" id="p-purchase_price"></label>
+        <label>Code (automatisch: IM01, IM02 ...)<input id="p-code" required readonly class="readonly-gray"></label>
+        <label>Straße und Nummer<input id="p-address" required></label>
+        <label>Postleitzahl<input id="p-plz" required inputmode="numeric" maxlength="5" placeholder="z. B. 39317"></label>
+        <label>Ort<input id="p-city" required></label>
+        <label>Übergabevertrag<input type="date" id="p-purchase_date"></label>
+        <label>Kaufpreis (EUR)<input type="text" id="p-purchase_price" required inputmode="decimal" placeholder="z. B. 100.000,50"></label>
+        <label>Notarvertrag (Pflichtfeld)<input type="file" id="p-notarvertrag" required accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.heic,.tif,.tiff"></label>
+        <label>Sonstige / historische Unterlagen (optional)<input type="file" id="p-sonstige" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.heic,.tif,.tiff"></label>
       </div>
       <div class="actions"><button type="submit" class="btn primary">Objekt speichern</button></div>
     </form>
     <div class="table-wrap">
       <table id="tbl-properties">
-        <thead><tr><th>Code</th><th>Immobilie</th><th>Adresse</th><th>vermietet?</th><th>Miete/Monat</th><th>Kaufdatum</th><th>Kaufpreis</th></tr></thead>
+        <thead><tr><th>Code</th><th>Immobilie (Adresse)</th><th>Status</th><th>Übergabevertrag</th><th>Kaufpreis</th><th>Notarvertrag</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

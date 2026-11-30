@@ -777,3 +777,7 @@ body::after {
     radial-gradient(300px 200px at 100% 0%, rgba(62, 189, 182, 0.03), transparent 70%),
     radial-gradient(300px 200px at 0% 100%, rgba(62, 189, 189, 0.03), transparent 70%);
 }
+
+/* ---- Code-Badges: IM01/MV-Codes grau hinterlegt (Grundtugend-Design) ---- */
+.code-badge { display: inline-block; background: #e2e7ee; color: #4a5560; padding: 2px 9px; border-radius: 6px; font-weight: 700; font-size: 0.84rem; letter-spacing: 0.02em; cursor: default; }
+.readonly-gray { background: #e9edf2 !important; color: #7c8ea3; cursor: not-allowed; }
