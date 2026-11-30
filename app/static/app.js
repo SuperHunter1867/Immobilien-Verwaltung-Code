@@ -284,17 +284,26 @@ document.addEventListener("DOMContentLoaded", () => {
         span.title = adresse(r);
         return span;
       },
-      r => adresse(r),
+      r => {
+        const d = document.createElement("div");
+        const l1 = document.createElement("div");
+        l1.textContent = r.address || "\u2013";
+        const l2 = document.createElement("div");
+        l2.className = "muted small";
+        l2.textContent = [r.plz, r.city].filter(Boolean).join(" ");
+        d.append(l1, l2);
+        return d;
+      },
       r => leasedByProp[r.id] ? badge("vermietet", "green") : badge("frei", "blue"),
       r => r.purchase_date || "\u2013",
-      r => r.purchase_price == null ? "\u2013" : eur(r.purchase_price),
       r => {
         if (r.notar_doc_id) {
           const b = document.createElement("button");
           b.className = "btn secondary"; b.style.padding = "4px 10px";
           b.textContent = "\u{1F4DC} \u00d6ffnen";
           b.title = r.notar_title || "";
-          b.addEventListener("click", async () => {
+          b.addEventListener("click", async ev => {
+            ev.stopPropagation();
             try { await api("/api/documents/" + r.notar_doc_id + "/open", { method: "POST" }); }
             catch (e) { alert("Fehler: " + e.message); }
           });
@@ -303,6 +312,36 @@ document.addEventListener("DOMContentLoaded", () => {
         const span = document.createElement("span");
         span.className = "muted small";
         span.textContent = "Noch ablegen";
+        return span;
+      },
+      r => {
+        if (r.sonstige && r.sonstige.length) {
+          const wrap = document.createElement("div");
+          wrap.className = "doc-hover";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn secondary"; btn.style.padding = "4px 10px";
+          btn.textContent = "\u{1F4C4} " + r.sonstige.length;
+          const menu = document.createElement("div");
+          menu.className = "doc-hover-menu";
+          r.sonstige.forEach(s => {
+            const it = document.createElement("button");
+            it.type = "button"; it.className = "doc-hover-item";
+            it.textContent = s.title;
+            it.title = s.title;
+            it.addEventListener("click", async ev => {
+              ev.stopPropagation();
+              try { await api("/api/documents/" + s.id + "/open", { method: "POST" }); }
+              catch (e) { alert("Fehler: " + e.message); }
+            });
+            menu.appendChild(it);
+          });
+          wrap.append(btn, menu);
+          return wrap;
+        }
+        const span = document.createElement("span");
+        span.className = "muted small";
+        span.textContent = "\u2013";
         return span;
       }
     ]);
@@ -316,60 +355,23 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // ===== Neues Objekt: Stufen-Flow (Code + Notarvertrag zuerst, dann Auswertung, dann Felder) =====
+  // ===== Neues Objekt: Stufen-Flow (Code + Notarvertrag -> auswerten -> Felder -> Sonstige -> speichern) =====
   let pNotarFiles = [];
-  let pNotarInboxName = null;
+  let pNotarDocId = null;
+  let pNotarNameTouched = false;
+  let pSonsFiles = [];
+  let pSonsNameTouched = false;
+  let sonstigeDocIds = [];
 
-  // Kaufpreis im deutschen Format anzeigen (z. B. 100.000,50)
-  $("p-purchase_price").addEventListener("blur", () => {
-    const raw = $("p-purchase_price").value.trim();
-    if (!raw) return;
-    const n = parseFloat(raw.replace(/\./g, "").replace(",", "."));
-    if (!isNaN(n)) $("p-purchase_price").value =
-      n.toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-  });
+  function todayStr() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
 
-  $("btn-show-prop-form").addEventListener("click", () => {
-    $("form-property").classList.toggle("hidden");
-    if ($("form-property").classList.contains("hidden")) return;
-    // Code automatisch: IM01 bei leerer Liste, sonst fortlaufend IM02, IM03 ...
-    let n = 1;
-    if (cachedProperties.length) {
-      const last = cachedProperties[cachedProperties.length - 1].code;
-      n = parseInt(last.replace(/\D/g, ""), 10) + 1;
-    }
-    $("p-code").value = "IM" + String(n).padStart(2, "0");
-    // Stufe 1 zuruecksetzen
-    pNotarFiles = []; pNotarInboxName = null;
-    $("p-notarvertrag").value = "";
-    $("p-notar-pages").innerHTML = "";
-    $("p-notar-control").classList.add("hidden");
-    $("p-fields").classList.add("hidden");
-    refreshPropAiStatus();
-  });
-
-  $("p-notar-drop").addEventListener("dragover", e => { e.preventDefault(); $("p-notar-drop").classList.add("drag"); });
-  $("p-notar-drop").addEventListener("dragleave", () => $("p-notar-drop").classList.remove("drag"));
-  $("p-notar-drop").addEventListener("drop", e => {
-    e.preventDefault();
-    $("p-notar-drop").classList.remove("drag");
-    $("p-notarvertrag").files = e.dataTransfer.files;
-    pNotarFiles = [...e.dataTransfer.files];
-    renderNotarPages();
-    $("p-notar-control").classList.toggle("hidden", !pNotarFiles.length);
-    $("p-fields").classList.add("hidden");
-  });
-  $("p-notarvertrag").addEventListener("change", () => {
-    pNotarFiles = [...$("p-notarvertrag").files];
-    renderNotarPages();
-    $("p-notar-control").classList.toggle("hidden", !pNotarFiles.length);
-    $("p-fields").classList.add("hidden");
-  });
-
-  function renderNotarPages() {
-    const row = $("p-notar-pages");
+  // ---- Kacheln: sortieren (◀ ▶), drehen (↻), Grossansicht (Klick) - fuer beide Stufen ----
+  function renderDocPages(files, row, redraw) {
     row.innerHTML = "";
-    pNotarFiles.forEach((f, i) => {
+    files.forEach((f, i) => {
       const card = document.createElement("div");
       card.className = "page-card";
       const kind = fileKind(f.name);
@@ -396,16 +398,22 @@ document.addEventListener("DOMContentLoaded", () => {
       const bL = document.createElement("button");
       bL.type = "button"; bL.className = "btn secondary"; bL.textContent = "\u25c0";
       bL.title = "Nach vorne schieben"; bL.disabled = i === 0;
-      bL.addEventListener("click", () => { movePage(i, -1); });
+      bL.addEventListener("click", () => {
+        const j = i - 1; if (j < 0) return;
+        [files[i], files[j]] = [files[j], files[i]]; redraw();
+      });
       const bR = document.createElement("button");
       bR.type = "button"; bR.className = "btn secondary"; bR.textContent = "\u25b6";
-      bR.title = "Nach hinten schieben"; bR.disabled = i === pNotarFiles.length - 1;
-      bR.addEventListener("click", () => { movePage(i, +1); });
+      bR.title = "Nach hinten schieben"; bR.disabled = i === files.length - 1;
+      bR.addEventListener("click", () => {
+        const j = i + 1; if (j >= files.length) return;
+        [files[i], files[j]] = [files[j], files[i]]; redraw();
+      });
       const rot = document.createElement("button");
       rot.type = "button"; rot.className = "btn secondary"; rot.textContent = "\u21bb";
       if (kind === "image") {
         rot.title = "Bild um 90 Grad drehen";
-        rot.addEventListener("click", () => rotatePage(i));
+        rot.addEventListener("click", () => rotateDocFile(files, i, redraw));
       } else {
         rot.disabled = true; rot.title = "Nur Bilder koennen gedreht werden";
       }
@@ -415,11 +423,19 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  function movePage(i, dir) {
-    const j = i + dir;
-    if (j < 0 || j >= pNotarFiles.length) return;
-    [pNotarFiles[i], pNotarFiles[j]] = [pNotarFiles[j], pNotarFiles[i]];
-    renderNotarPages();
+  async function rotateDocFile(files, i, redraw) {
+    const f = files[i];
+    if (!f || !f.type || !f.type.startsWith("image/")) return;
+    const bmp = await createImageBitmap(f);
+    const c = document.createElement("canvas");
+    c.width = bmp.height; c.height = bmp.width;
+    const ctx = c.getContext("2d");
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+    const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.92));
+    files[i] = new File([blob], (f.name || "seite.jpg").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+    redraw();
   }
 
   function showLightbox(f) {
@@ -454,79 +470,224 @@ document.addEventListener("DOMContentLoaded", () => {
     lb.appendChild(hint);
   }
 
-  async function rotatePage(i) {
-    const f = pNotarFiles[i];
-    if (!f || !f.type || !f.type.startsWith("image/")) return;
-    const bmp = await createImageBitmap(f);
-    const c = document.createElement("canvas");
-    c.width = bmp.height; c.height = bmp.width;
-    const ctx = c.getContext("2d");
-    ctx.translate(c.width / 2, c.height / 2);
-    ctx.rotate(Math.PI / 2);
-    ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
-    const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.92));
-    pNotarFiles[i] = new File([blob], (f.name || "seite.jpg").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
-    renderNotarPages();
+  // ---- Drop-Zone verdrahten (wie Posteingang) ----
+  function wireDrop(dropEl, inputEl, onFiles) {
+    dropEl.addEventListener("dragover", e => { e.preventDefault(); dropEl.classList.add("drag"); });
+    dropEl.addEventListener("dragleave", () => dropEl.classList.remove("drag"));
+    dropEl.addEventListener("drop", e => {
+      e.preventDefault();
+      dropEl.classList.remove("drag");
+      inputEl.files = e.dataTransfer.files;
+      onFiles([...e.dataTransfer.files]);
+    });
+    inputEl.addEventListener("change", () => onFiles([...inputEl.files]));
   }
+
+  $("btn-show-prop-form").addEventListener("click", () => {
+    $("form-property").classList.toggle("hidden");
+    if ($("form-property").classList.contains("hidden")) return;
+    // Code automatisch: IM01 bei leerer Liste, sonst fortlaufend IM02, IM03 ...
+    let n = 1;
+    if (cachedProperties.length) {
+      const last = cachedProperties[cachedProperties.length - 1].code;
+      n = parseInt(last.replace(/\D/g, ""), 10) + 1;
+    }
+    $("p-code").value = "IM" + String(n).padStart(2, "0");
+    // Alles zuruecksetzen (Stufe 1)
+    pNotarFiles = []; pNotarDocId = null; pNotarNameTouched = false;
+    pSonsFiles = []; pSonsNameTouched = false; sonstigeDocIds = [];
+    $("p-notarvertrag").value = "";
+    $("p-notar-pages").innerHTML = "";
+    $("p-notar-name").value = "";
+    $("p-notar-control").classList.add("hidden");
+    $("p-notar-done").classList.add("hidden");
+    $("p-notar-drop").classList.remove("hidden");
+    $("p-fields").classList.add("hidden");
+    $("p-sonstige").classList.add("hidden");
+    $("p-sonstige-drop").classList.remove("hidden");
+    $("p-sonstige-control").classList.add("hidden");
+    $("p-sonstige-pages").innerHTML = "";
+    $("p-sonstige-name").value = "";
+    $("p-sonstige-list").innerHTML = "";
+    refreshPropAiStatus();
+  });
+
+  // ---- Stufe 1: Notarvertrag ----
+  const notarRedraw = () => renderDocPages(pNotarFiles, $("p-notar-pages"), notarRedraw);
+
+  function onNotarFiles(files) {
+    pNotarFiles = files;
+    pNotarNameTouched = false;
+    $("p-notar-name").value = todayStr() + "_Notarvertrag_" + ($("p-code").value || "IM00");
+    notarRedraw();
+    $("p-notar-control").classList.toggle("hidden", !files.length);
+    $("p-notar-done").classList.add("hidden");
+    $("p-fields").classList.add("hidden");
+  }
+  wireDrop($("p-notar-drop"), $("p-notarvertrag"), onNotarFiles);
+  $("p-notar-name").addEventListener("input", () => { pNotarNameTouched = true; });
 
   $("p-notar-analyze").addEventListener("click", async () => {
     if (!pNotarFiles.length) { alert("Bitte zuerst den Notarvertrag einwerfen (Bilder oder PDF)."); return; }
     const btn = $("p-notar-analyze");
-    btn.disabled = true; btn.textContent = "KI liest den Notarvertrag ... (einen Moment)";
+    btn.disabled = true; btn.textContent = "Zusammenf\u00fcgen, Ablegen und Auswerten ... (einen Moment)";
     try {
       const fd = new FormData();
       pNotarFiles.forEach(f => fd.append("files", f));
+      fd.append("code", $("p-code").value);
+      fd.append("dateiname", $("p-notar-name").value.trim());
+      fd.append("dateiname_bearbeitet", pNotarNameTouched ? "1" : "0");
       const r = await api("/api/properties/analyze-notar", { method: "POST", body: fd });
-      pNotarInboxName = r.inbox_name;
+      pNotarDocId = r.doc_id;
+      if (!pNotarNameTouched) $("p-notar-name").value = r.ablage_name || $("p-notar-name").value;
+      // Drop-Kasten + Kontrolle weg, abgelegtes Dokument einsehbar
+      $("p-notar-drop").classList.add("hidden");
+      $("p-notar-control").classList.add("hidden");
+      $("p-notar-done").classList.remove("hidden");
+      $("p-notar-done-info").textContent =
+        "Abgelegt unter 01 Urkunden/" + $("p-code").value + "/" + (r.ablage_name || "")
+        + (r.hinweis ? " \u2013 " + r.hinweis : "");
+      // KI-Vorschlag in die Felder
       const v = r.vorschlag || {};
       $("p-address").value = v.strasse || "";
       $("p-plz").value = v.plz || "";
       $("p-city").value = v.ort || "";
       $("p-purchase_date").value = v.uebergabe || "";
-      $("p-purchase_price").value = v.kaufpreis != null
-        ? Number(v.kaufpreis).toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : "";
-      $("p-notar-control").classList.add("hidden");
       $("p-fields").classList.remove("hidden");
       $("p-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
-      const fehlend = ["strasse", "plz", "ort", "uebergabe", "kaufpreis"].filter(k => !v[k]).length;
+      const fehlend = ["strasse", "plz", "ort", "uebergabe"].filter(k => !v[k]).length;
       setMsg(fehlend
-        ? "KI hat den Notarvertrag ausgelesen. Nicht erkannte Felder bitte von Hand nachtragen (" + fehlend + " leer)."
-        : "KI hat den Notarvertrag ausgelesen \u2013 bitte kurz gegenpruefen und speichern.");
+        ? "Notarvertrag abgelegt und ausgelesen. Nicht erkannte Felder bitte von Hand nachtragen (" + fehlend + " leer)."
+        : "Notarvertrag abgelegt und ausgelesen \u2013 bitte kurz gegenpruefen und \u201eAuswahl best\u00e4tigen\u201c klicken.");
     } catch (e) {
       alert("Fehler beim Auswerten: " + e.message);
-      btn.disabled = false; btn.textContent = "\u2714 Passt \u2013 auswerten";
-      return;
     }
-    btn.disabled = false; btn.textContent = "\u2714 Passt \u2013 auswerten";
+    btn.disabled = false; btn.textContent = "Zusammenf\u00fcgen, Ablegen und Auswerten";
   });
 
   $("p-notar-cancel").addEventListener("click", () => {
-    pNotarFiles = []; pNotarInboxName = null;
+    pNotarFiles = []; pNotarNameTouched = false;
     $("p-notarvertrag").value = "";
     $("p-notar-pages").innerHTML = "";
+    $("p-notar-name").value = "";
     $("p-notar-control").classList.add("hidden");
     $("p-fields").classList.add("hidden");
   });
 
-  $("form-property").addEventListener("submit", async e => {
+  $("p-notar-open").addEventListener("click", async () => {
+    if (!pNotarDocId) return;
+    try { await api("/api/documents/" + pNotarDocId + "/open", { method: "POST" }); }
+    catch (e) { alert("Fehler beim \u00d6ffnen: " + e.message); }
+  });
+
+  // ---- Stufe 2: "Auswahl bestaetigen" oeffnet die Sonstige-Unterlagen-Stufe ----
+  $("form-property").addEventListener("submit", e => {
     e.preventDefault();
+    if (!pNotarDocId) {
+      alert("Bitte zuerst den Notarvertrag zusammenf\u00fcgen, ablegen und auswerten.");
+      return;
+    }
+    $("p-sonstige").classList.remove("hidden");
+    $("p-sonstige").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setMsg("Auswahl best\u00e4tigt. Jetzt optional sonstige Unterlagen einspielen \u2013 oder unten \u201eObjekt speichern\u201c klicken.");
+  });
+
+  // ---- Stufe 3: Sonstige Unterlagen (Schleife: einwerfen -> ablegen -> naechste) ----
+  const sonsRedraw = () => renderDocPages(pSonsFiles, $("p-sonstige-pages"), sonsRedraw);
+
+  function onSonsFiles(files) {
+    pSonsFiles = files;
+    pSonsNameTouched = false;
+    $("p-sonstige-name").value = "";
+    $("p-sonstige-name").placeholder = "KI liest die Unterlage ... (einen Moment)";
+    sonsRedraw();
+    $("p-sonstige-drop").classList.add("hidden");
+    $("p-sonstige-control").classList.toggle("hidden", !files.length);
+    if (!files.length) return;
+    // KI-Vorschlag fuer den Dateinamen holen
+    const fd = new FormData();
+    pSonsFiles.forEach(f => fd.append("files", f));
+    api("/api/properties/sonstige-vorschlag", { method: "POST", body: fd }).then(r => {
+      if (!pSonsNameTouched) $("p-sonstige-name").value = r.dateiname || todayStr() + "_Unterlage";
+      $("p-sonstige-name").placeholder = "";
+      if (r.hinweis) setMsg(r.hinweis);
+    }).catch(e => {
+      $("p-sonstige-name").placeholder = "";
+      setMsg("KI-Vorschlag fehlgeschlagen (" + e.message + ") \u2013 Dateiname bitte von Hand eintragen.");
+    });
+  }
+  wireDrop($("p-sonstige-drop"), $("p-sonstige-files"), onSonsFiles);
+  $("p-sonstige-name").addEventListener("input", () => { pSonsNameTouched = true; });
+
+  $("p-sonstige-ablegen-btn").addEventListener("click", async () => {
+    if (!pSonsFiles.length) { alert("Bitte zuerst eine Unterlage einwerfen."); return; }
+    if (!$("p-sonstige-name").value.trim()) { alert("Bitte einen Dateinamen angeben."); return; }
+    const btn = $("p-sonstige-ablegen-btn");
+    btn.disabled = true; btn.textContent = "Ablegen ...";
     try {
-      if (!pNotarInboxName) { alert("Bitte zuerst den Notarvertrag einwerfen und auswerten."); return; }
+      const fd = new FormData();
+      pSonsFiles.forEach(f => fd.append("files", f));
+      fd.append("code", $("p-code").value);
+      fd.append("dateiname", $("p-sonstige-name").value.trim());
+      const r = await api("/api/properties/sonstige-ablegen", { method: "POST", body: fd });
+      sonstigeDocIds.push(r.doc_id);
+      const li = document.createElement("li");
+      li.textContent = "\u2713 abgelegt: " + r.ablage_name;
+      $("p-sonstige-list").appendChild(li);
+      // Auswahl zuruecksetzen -> naechste Unterlage kann eingeworfen werden
+      pSonsFiles = []; pSonsNameTouched = false;
+      $("p-sonstige-files").value = "";
+      $("p-sonstige-pages").innerHTML = "";
+      $("p-sonstige-name").value = "";
+      $("p-sonstige-control").classList.add("hidden");
+      $("p-sonstige-drop").classList.remove("hidden");
+      setMsg("Unterlage abgelegt. Die n\u00e4chste kann eingeworfen werden \u2013 oder \u201eObjekt speichern\u201c.");
+    } catch (e) {
+      alert("Fehler beim Ablegen: " + e.message);
+    }
+    btn.disabled = false; btn.textContent = "Datei ablegen";
+  });
+
+  $("p-sonstige-cancel").addEventListener("click", () => {
+    pSonsFiles = []; pSonsNameTouched = false;
+    $("p-sonstige-files").value = "";
+    $("p-sonstige-pages").innerHTML = "";
+    $("p-sonstige-name").value = "";
+    $("p-sonstige-control").classList.add("hidden");
+    $("p-sonstige-drop").classList.remove("hidden");
+  });
+
+  // ---- Abschluss: Objekt speichern -> Eintrag in der Tabelle ----
+  $("p-sonstige-save").addEventListener("click", async () => {
+    if (pSonsFiles.length) {
+      alert("Es liegt noch eine nicht abgelegte Unterlage bereit. Bitte zuerst \u201eDatei ablegen\u201c klicken oder \u00fcber \u201eAndere Dateien w\u00e4hlen\u201c verwerfen.");
+      return;
+    }
+    if (!$("p-address").value.trim()) { alert("Bitte Stra\u00dfe und Nummer angeben."); return; }
+    if (!$("p-plz").value.trim()) { alert("Bitte die Postleitzahl angeben."); return; }
+    if (!$("p-city").value.trim()) { alert("Bitte den Ort angeben."); return; }
+    try {
       const fd = new FormData();
       fd.append("code", $("p-code").value);
       fd.append("address", $("p-address").value || "");
       fd.append("plz", $("p-plz").value || "");
       fd.append("city", $("p-city").value || "");
       fd.append("purchase_date", $("p-purchase_date").value || "");
-      fd.append("purchase_price", $("p-purchase_price").value || "");
-      fd.append("notar_datei", pNotarInboxName);
-      [...$("p-sonstige").files].forEach(f => fd.append("sonstige", f));
+      fd.append("notar_doc_id", pNotarDocId || 0);
+      fd.append("sonstige_doc_ids", sonstigeDocIds.join(","));
       await api("/api/properties", { method: "POST", body: fd });
       $("form-property").classList.add("hidden");
       $("form-property").reset();
-      pNotarFiles = []; pNotarInboxName = null;
+      pNotarFiles = []; pNotarDocId = null; pNotarNameTouched = false;
+      pSonsFiles = []; pSonsNameTouched = false; sonstigeDocIds = [];
       $("p-notar-control").classList.add("hidden");
+      $("p-notar-done").classList.add("hidden");
+      $("p-notar-drop").classList.remove("hidden");
       $("p-fields").classList.add("hidden");
+      $("p-sonstige").classList.add("hidden");
+      $("p-sonstige-control").classList.add("hidden");
+      $("p-sonstige-drop").classList.remove("hidden");
+      $("p-sonstige-list").innerHTML = "";
       await loadObjects();
     } catch (err) { alert("Fehler: " + err.message); }
   });

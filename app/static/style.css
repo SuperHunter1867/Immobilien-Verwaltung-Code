@@ -770,3 +770,10 @@ body.start-mode::before {
 .small-dropzone .dz-icon { font-size: 1.3rem; }
 .small-dropzone .dz-text { font-size: 0.85rem; }
 .small-dropzone.drag { border-color: var(--accent-blue, #2ea7b8); background: #eef8fa; }
+
+/* ---- Sonstige Unterlagen: Hover-Liste in der Tabelle ---- */
+.doc-hover { position: relative; display: inline-block; }
+.doc-hover-menu { display: none; position: absolute; z-index: 90; top: 100%; left: 0; min-width: 260px; max-width: 440px; background: #fff; border: 1px solid #dfe6ec; border-radius: 9px; box-shadow: 0 8px 26px rgba(38, 48, 59, 0.16); padding: 6px; }
+.doc-hover:hover .doc-hover-menu { display: flex; flex-direction: column; gap: 2px; }
+.doc-hover-item { text-align: left; border: 0; background: transparent; padding: 6px 9px; border-radius: 6px; cursor: pointer; font-size: 0.84rem; color: #33414f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-hover-item:hover { background: #eef4f8; }

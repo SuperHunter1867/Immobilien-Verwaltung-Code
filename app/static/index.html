@@ -121,36 +121,61 @@
       <div class="grid prop-step1">
         <label>Code<input id="p-code" required readonly class="readonly-gray code-input"></label>
       </div>
-      <label class="dz-label">Notarvertrag (Pflichtfeld – mehrere Bilder oder PDF)</label>
+      <label class="dz-label">Notarvertrag (Pflichtfeld)</label>
       <div id="p-notar-drop" class="dropzone small-dropzone">
         <span class="dz-icon">⇩</span>
-        <span class="dz-text">Notarvertrag hierher ziehen oder klicken zum Auswählen – mehrere Bilder/PDF möglich</span>
+        <span class="dz-text">Notarvertrag hierher ziehen oder klicken zum Auswählen (mehrere Bilder/PDF möglich)</span>
         <input type="file" id="p-notarvertrag" multiple required accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
       </div>
       <div id="p-notar-control" class="hidden">
         <h4 class="sub-head">Kontrolle – Passt der Notarvertrag so?</h4>
         <div id="p-notar-pages" class="pages-row"></div>
+        <label class="dz-label">Dateiname (Vorschlag von der KI)<input id="p-notar-name"></label>
         <div class="actions">
-          <button type="button" id="p-notar-analyze" class="btn primary">✔ Passt – auswerten</button>
+          <button type="button" id="p-notar-analyze" class="btn primary">Zusammenfügen, Ablegen und Auswerten</button>
           <button type="button" id="p-notar-cancel" class="btn danger">✘ Andere Dateien wählen</button>
         </div>
       </div>
+      <div id="p-notar-done" class="hidden">
+        <h4 class="sub-head">Notarvertrag abgelegt</h4>
+        <p class="hint" id="p-notar-done-info"></p>
+        <button type="button" id="p-notar-open" class="btn secondary">📄 Notarvertrag ansehen</button>
+      </div>
       <div id="p-fields" class="hidden">
+        <h4 class="sub-head">Daten laut Vertrag – bitte prüfen</h4>
         <div class="grid">
           <label>Straße und Nummer<input id="p-address" required></label>
           <label>Postleitzahl<input id="p-plz" required inputmode="numeric" maxlength="5" placeholder="z. B. 39317"></label>
           <label>Ort<input id="p-city" required></label>
           <label>Übergabevertrag<input type="date" id="p-purchase_date"></label>
-          <label>Kaufpreis (EUR)<input type="text" id="p-purchase_price" required inputmode="decimal" placeholder="z. B. 100.000,50"></label>
-          <label>Sonstige Unterlagen (optional)<input type="file" id="p-sonstige" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.heic,.tif,.tiff"></label>
         </div>
-        <div class="actions"><button type="submit" class="btn primary">Objekt speichern</button></div>
+        <div class="actions"><button type="submit" class="btn primary">Auswahl bestätigen</button></div>
+      </div>
+      <div id="p-sonstige" class="hidden">
+        <h4 class="sub-head">Sonstige Unterlagen (optional)</h4>
+        <p class="hint">Je zusammenhängende Unterlage einzeln einspielen: erst einwerfen, prüfen, „Datei ablegen“ – danach die nächste.</p>
+        <div id="p-sonstige-drop" class="dropzone small-dropzone">
+          <span class="dz-icon">⇩</span>
+          <span class="dz-text">Sonstige Unterlagen hierher ziehen oder klicken zum Auswählen (mehrere Bilder/PDF möglich)</span>
+          <input type="file" id="p-sonstige-files" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
+        </div>
+        <div id="p-sonstige-control" class="hidden">
+          <h4 class="sub-head">Kontrolle – Passt die Unterlage so?</h4>
+          <div id="p-sonstige-pages" class="pages-row"></div>
+          <label class="dz-label">Dateiname (Vorschlag von der KI)<input id="p-sonstige-name"></label>
+          <div class="actions">
+            <button type="button" id="p-sonstige-ablegen-btn" class="btn primary">Datei ablegen</button>
+            <button type="button" id="p-sonstige-cancel" class="btn danger">✘ Andere Dateien wählen</button>
+          </div>
+        </div>
+        <ul id="p-sonstige-list" class="hint" style="margin: 6px 0 0; padding-left: 18px;"></ul>
+        <div class="actions"><button type="button" id="p-sonstige-save" class="btn primary">Objekt speichern</button></div>
       </div>
     </form>
     <div id="prop-ai-status" class="status-line subtle corner-status"></div>
     <div class="table-wrap">
       <table id="tbl-properties">
-        <thead><tr><th>Code</th><th>Immobilie (Adresse)</th><th>Status</th><th>Übergabevertrag</th><th>Kaufpreis</th><th>Notarvertrag</th></tr></thead>
+        <thead><tr><th>Code</th><th>Adresse</th><th>Status</th><th>Übergabevertrag</th><th>Notarvertrag</th><th>Sonstige Unterlagen</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -268,7 +293,7 @@
             <button type="button" id="cls-money" class="cls-box green">✔ Rechnung / Geld geflossen</button>
             <button type="button" id="cls-nomoney" class="cls-box red">✘ Kein Geldfluss</button>
           </div>
-          <div class="check-row">
+          <div class="check-row" id="f-check-row">
             <label class="check"><input type="checkbox" id="f-steuerlich"> Relevant für die Steuererklärung</label>
             <label class="check"><input type="checkbox" id="f-nk_relevant"> Relevant für die Nebenkostenabrechnung</label>
           </div>

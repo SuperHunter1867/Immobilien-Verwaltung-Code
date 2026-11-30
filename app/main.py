@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.8.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -1398,14 +1398,22 @@ def save_settings(body: SettingsIn):
 
 # ---------------------------------------------------------------- Notarvertrag-Auswertung (Neue Immobilie)
 @app.post("/api/properties/analyze-notar")
-async def analyze_notar(files: list[UploadFile] = File(...)):
-    """Notarvertrag zur Kontrolle zusammenheften (Bilder->PDF) und lokal auslesen.
-    Liefert den zusammenghefteten Dateinamen (in der Inbox) + KI-Vorschlag fuer
-    Strasse, PLZ, Ort, Uebergabe und Kaufpreis. Nicht Erkennbares bleibt leer."""
+async def analyze_notar(
+    files: list[UploadFile] = File(...),
+    code: str = Form(""),
+    dateiname: str = Form(""),
+    dateiname_bearbeitet: str = Form(""),
+):
+    """Notarvertrag: Seiten zusammenheften, in Ordner 01/<code> ablegen und lokal auswerten.
+
+    Die KI analysiert den Vertragsinhalt und ermittelt die Adresse des KAUF-OBJEKTS
+    (nicht Notar/Verkaeufer/Kaeufer) plus einen Dateinamen-Vorschlag.
+    Hat Dominik den Dateinamen selbst geaendert, wird seiner verwendet."""
     if not ollama_running():
         raise HTTPException(503, "Ollama laeuft nicht. Bitte Ollama starten (Startmenue -> Ollama).")
     if not files:
         raise HTTPException(422, "Keine Datei uebergeben.")
+    code = (code or "").strip() or "IM00"
 
     saved = []
     for f in files:
@@ -1425,19 +1433,19 @@ async def analyze_notar(files: list[UploadFile] = File(...)):
         text = extract_text(combined)
     except Exception:
         text = ""
-    if not text.strip():
-        # Nicht lesbar: Felder leer lassen (Dominik fuellt von Hand nach) - nicht abbrechen
-        return {
-            "inbox_name": combined.name,
-            "vorschlag": {"strasse": "", "plz": "", "ort": "", "uebergabe": "", "kaufpreis": None},
-            "hinweis": "Der Notarvertrag konnte nicht gelesen werden. Bitte die Felder von Hand ausfuellen.",
-        }
 
     prompt = (
-        "Du liest einen deutschen Notarvertrag (Kaufvertrag fuer eine Immobilie). "
+        "Du analysierst einen deutschen notariellen Kaufvertrag fuer eine Immobilie.\n"
         "Antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text):\n"
-        '{"strasse": "Strasse und Hausnummer oder leer", "plz": "5-stellige Postleitzahl oder leer", '
-        '"ort": "Ort oder leer", "uebergabe": "JJJJ-MM-TT oder leer", "kaufpreis": Zahl in Euro oder null}\n'
+        '{\"strasse\": \"Strasse und Hausnummer oder leer\", \"plz\": \"5-stellige Postleitzahl oder leer\", '
+        '\"ort\": \"Ort oder leer\", \"uebergabe\": \"JJJJ-MM-TT oder leer\", '
+        '\"dateiname\": \"JJJJ-MM-TT_Notarvertrag\"}\n'
+        "WICHTIG: Gesucht ist die Adresse des VERKAUFSOBJEKTS (das gekaufte Grundstueck / die gekaufte Wohnung). "
+        "Sie steht typischerweise nahe bei Woertern wie 'belegenes Grundstueck', 'Lage des Grundstuecks', "
+        "'Kaufobjekt' oder in der Ueberschrift des Vertrags. "
+        "NICHT die Adresse des Notars, des Verkaeufers oder des Kaeufers angeben!\n"
+        "'uebergabe' ist das Datum des Uebergabevertrags bzw. Kaufvertrags (JJJJ-MM-TT), falls erkennbar.\n"
+        "'dateiname' ist ein Vorschlag: Datum als JJJJ-MM-TT gefolgt von '_Notarvertrag'.\n"
         "Nur Werte, die wirklich im Text stehen. NICHT raten; nicht Erkennbares leer lassen."
     )
     full_prompt = prompt + "\n\nVertragstext:\n" + text[:6000]
@@ -1464,30 +1472,177 @@ async def analyze_notar(files: list[UploadFile] = File(...)):
         except (ValueError, json.JSONDecodeError) as exc:
             last_error = exc
             continue
+
+    vorschlag = {"strasse": "", "plz": "", "ort": "", "uebergabe": ""}
+    hinweis = None
+    ki_name = ""
     if proposal is None:
-        raise HTTPException(
-            502, f"Die KI konnte den Notarvertrag nicht auswerten ({last_error}). "
-                 "Du kannst die Felder auch von Hand ausfuellen.")
-
-    kaufpreis = proposal.get("kaufpreis")
-    if kaufpreis is not None:
-        try:
-            if isinstance(kaufpreis, str):
-                kaufpreis = float(kaufpreis.replace(".", "").replace(",", "."))
-            kaufpreis = round(float(kaufpreis), 2)
-        except (ValueError, TypeError):
-            kaufpreis = None
-
-    return {
-        "inbox_name": combined.name,
-        "vorschlag": {
+        hinweis = ("Die KI konnte den Vertrag nicht auswerten"
+                   + (f" ({last_error})" if last_error else "")
+                   + ". Der Vertrag wurde zusammengefuegt und abgelegt \u2013 die Felder bitte von Hand ausfuellen.")
+    else:
+        vorschlag = {
             "strasse": (proposal.get("strasse") or "").strip(),
             "plz": (proposal.get("plz") or "").strip(),
             "ort": (proposal.get("ort") or "").strip(),
             "uebergabe": (proposal.get("uebergabe") or "").strip(),
-            "kaufpreis": kaufpreis,
-        },
-    }
+        }
+        ki_name = str(proposal.get("dateiname") or "").strip()
+
+    # Dateiname: KI-Vorschlag, AUSSER Dominik hat selbst einen eingetragen
+    final_name = (dateiname or "").strip() if str(dateiname_bearbeitet).lower() in ("1", "true", "yes") else ""
+    if not final_name:
+        final_name = ki_name
+    if not final_name:
+        final_name = f"{datetime.now().strftime('%Y-%m-%d')}_Notarvertrag_{code}"
+    final_name = sanitize_filename(final_name) or f"{datetime.now().strftime('%Y-%m-%d')}_Notarvertrag_{code}"
+    if not final_name.lower().endswith(".pdf"):
+        final_name += ".pdf"
+
+    # Ablegen: Ordner 01 (Urkunden) -> eigener Unterordner je Immobilie
+    ziel_ordner = folder_dir("01") / code
+    ziel_ordner.mkdir(parents=True, exist_ok=True)
+    ziel = unique_path(ziel_ordner / final_name)
+    shutil.move(str(combined), str(ziel))
+
+    titel = ziel.stem
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status) "
+            "VALUES ('01', 'Notarvertrag', ?, ?, '', 'approved')",
+            (titel, str(ziel)),
+        )
+        conn.commit()
+        doc_id = cur.lastrowid
+    finally:
+        conn.close()
+
+    out = {"doc_id": doc_id, "ablage_name": ziel.name,
+           "ablage_ordner": str(ziel_ordner), "vorschlag": vorschlag}
+    if hinweis:
+        out["hinweis"] = hinweis
+    elif not text.strip():
+        out["hinweis"] = "Der Notarvertrag konnte nicht gelesen werden (Fotos unlesbar?). Bitte die Felder von Hand ausfuellen."
+    return out
+
+
+# ---------------------------------------------------------------- Sonstige Unterlagen (Stufe nach "Auswahl bestaetigen")
+@app.post("/api/properties/sonstige-vorschlag")
+async def sonstige_vorschlag(files: list[UploadFile] = File(...)):
+    """KI-Vorschlag fuer den Dateinamen einer sonstigen Unterlage (nur Vorschlag, noch kein Ablegen)."""
+    if not files:
+        raise HTTPException(422, "Keine Datei uebergeben.")
+
+    saved = []
+    for f in files:
+        suffix = Path(f.filename or "seite").suffix.lower() or ".pdf"
+        tmp = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + f"-sonstige-part{len(saved)}" + suffix)
+        tmp.write_bytes(await f.read())
+        saved.append(tmp)
+
+    combined = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-Sonstige-Vorschau.pdf")
+    try:
+        combine_to_pdf(saved, combined)
+        try:
+            text = extract_text(combined)
+        except Exception:
+            text = ""
+    finally:
+        combined.unlink(missing_ok=True)
+        for t in saved:
+            t.unlink(missing_ok=True)
+
+    fallback = f"{datetime.now().strftime('%Y-%m-%d')}_Unterlage"
+    if not text.strip():
+        return {"dateiname": fallback,
+                "hinweis": "Inhalt konnte nicht gelesen werden \u2013 Dateiname bitte von Hand anpassen."}
+    if not ollama_running():
+        return {"dateiname": fallback,
+                "hinweis": "Ollama laeuft nicht \u2013 Dateiname bitte von Hand anpassen."}
+
+    prompt = (
+        "Du liest eine gescannte Unterlage aus einer Immobilienmappe "
+        "(z. B. Energieausweis, Grundbuchauszug, Bauplan, Wohnflaechenberechnung).\n"
+        "Antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text):\n"
+        '{\"dateiname\": \"JJJJ-MM-TT_Short-Stichwort\"}\n'
+        "Datum: Datum der Unterlage aus dem Text (JJJJ-MM-TT); wenn nicht erkennbar, leer lassen.\n"
+        "Stichwort: 1-3 Woerter, was die Unterlage ist (z. B. Energieausweis, Grundbuchauszug, Bauplan).\n"
+        "Nur Werte, die wirklich im Text stehen. NICHT raten."
+    )
+    name = ""
+    for model in OLLAMA_MODELS:
+        try:
+            resp = httpx.post(
+                OLLAMA_URL + "/api/generate",
+                json={"model": model, "prompt": prompt + "\n\nText:\n" + text[:4000],
+                      "stream": False, "options": {"temperature": 0}},
+                timeout=httpx.Timeout(600.0, connect=10.0),
+            )
+            resp.raise_for_status()
+            _m = re.search(r"\{.*\}", resp.json()["response"], re.DOTALL)
+            if _m:
+                name = str(json.loads(_m.group(0)).get("dateiname") or "").strip()
+                if name:
+                    break
+        except Exception:
+            continue
+    if not name:
+        return {"dateiname": fallback,
+                "hinweis": "Die KI konnte keinen Dateinamen vorschlagen \u2013 bitte von Hand anpassen."}
+    name = sanitize_filename(name)
+    if not re.match(r"^\d{4}-\d{2}-\d{2}_", name):
+        name = datetime.now().strftime("%Y-%m-%d") + "_" + name
+    return {"dateiname": name}
+
+
+@app.post("/api/properties/sonstige-ablegen")
+async def sonstige_ablegen(
+    files: list[UploadFile] = File(...),
+    code: str = Form(...),
+    dateiname: str = Form(...),
+):
+    """Legt die (zusammengeheftete) sonstige Unterlage in Ordner 01/<code>/Sonstige Unterlagen ab."""
+    if not files:
+        raise HTTPException(422, "Keine Datei uebergeben.")
+    code = (code or "").strip()
+    if not code:
+        raise HTTPException(400, "Code fehlt (IM01, IM02, ...).")
+
+    saved = []
+    for f in files:
+        suffix = Path(f.filename or "seite").suffix.lower() or ".pdf"
+        tmp = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + f"-sonstige-ablage{len(saved)}" + suffix)
+        tmp.write_bytes(await f.read())
+        saved.append(tmp)
+
+    name = sanitize_filename(dateiname or "")
+    if not name:
+        name = f"{datetime.now().strftime('%Y-%m-%d')}_Unterlage"
+    if not name.lower().endswith(".pdf"):
+        name += ".pdf"
+
+    ziel_ordner = folder_dir("01") / code / "Sonstige Unterlagen"
+    ziel_ordner.mkdir(parents=True, exist_ok=True)
+    ziel = unique_path(ziel_ordner / name)
+    try:
+        combine_to_pdf(saved, ziel)
+    finally:
+        for t in saved:
+            t.unlink(missing_ok=True)
+
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status) "
+            "VALUES ('01', 'Sonstige Unterlage', ?, ?, '', 'approved')",
+            (ziel.stem, str(ziel)),
+        )
+        conn.commit()
+        doc_id = cur.lastrowid
+    finally:
+        conn.close()
+    return {"doc_id": doc_id, "ablage_name": ziel.name}
 
 
 # ---------------------------------------------------------------- Reset (nur Bearbeitungsmodus)
@@ -1636,12 +1791,18 @@ def list_properties():
         ).fetchall():
             d = dict(r)
             notar = conn.execute(
-                "SELECT id, title FROM documents WHERE folder='01' AND ai_status='approved' "
-                "AND (title LIKE ? OR title LIKE ?) ORDER BY id DESC LIMIT 1",
-                (f"%{d['code']}%", f"%{d['name'][:12]}%"),
+                "SELECT id, title FROM documents WHERE property_id=? AND doc_type='Notarvertrag' "
+                "ORDER BY id DESC LIMIT 1",
+                (d["id"],),
             ).fetchone()
             d["notar_doc_id"] = notar["id"] if notar else None
             d["notar_title"] = notar["title"] if notar else None
+            d["sonstige"] = [
+                dict(s) for s in conn.execute(
+                    "SELECT id, title FROM documents WHERE property_id=? AND doc_type='Sonstige Unterlage' "
+                    "ORDER BY id", (d["id"],),
+                ).fetchall()
+            ]
             out.append(d)
         return out
     finally:
@@ -1655,94 +1816,48 @@ async def create_property(
     plz: str = Form(""),
     city: str = Form(""),
     purchase_date: str = Form(""),
-    purchase_price: str = Form(""),
-    notar_datei: str = Form(...),
-    sonstige: list[UploadFile] = File([]),
+    notar_doc_id: int = Form(0),
+    sonstige_doc_ids: str = Form(""),
 ):
-    """Neue Immobilie anlegen. Notarvertrag ist Pflichtfeld und wird sofort
-    in Ordner 01 (Urkunden) abgelegt; sonstige/historische Unterlagen optional."""
+    """Objekt anlegen (letzter Schritt des Stufen-Flows).
+
+    Notarvertrag und sonstige Unterlagen wurden schon vorher abgelegt
+    ("Zusammenfuegen, Ablegen und Auswerten" bzw. "Datei ablegen") und werden
+    hier nur noch mit dem neuen Objekt verknuepft."""
     code = (code or "").strip()
     if not code:
         raise HTTPException(400, "Code fehlt (IM01, IM02, ...).")
-
-    # Kaufpreis im deutschen Format ("100.000,50") lesen
-    price = None
-    raw = (purchase_price or "").strip()
-    if raw:
-        try:
-            price = float(raw.replace(".", "").replace(",", "."))
-        except ValueError:
-            raise HTTPException(
-                400, f"Kaufpreis nicht lesbar: '{raw}'. Bitte z. B. 100.000,50 eingeben.")
-
-    notar_src = INBOX_DIR / Path(notar_datei).name
-    if not notar_datei or not notar_src.exists():
-        raise HTTPException(400, "Notarvertrag ist ein Pflichtfeld. Bitte zuerst einwerfen und auswerten.")
+    if not notar_doc_id:
+        raise HTTPException(
+            400, "Notarvertrag ist ein Pflichtfeld. Bitte zuerst zusammenfuegen, ablegen und auswerten.")
 
     address = address.strip()
     plz = plz.strip()
     city = city.strip()
     name = ", ".join(x for x in [address, " ".join(x for x in [plz, city] if x)] if x) or code
 
+    doc_ids = [notar_doc_id]
+    for x in (sonstige_doc_ids or "").split(","):
+        x = x.strip()
+        if x.isdigit():
+            doc_ids.append(int(x))
+
     conn = get_connection()
     try:
         cur = conn.execute(
-            "INSERT INTO properties (code, name, address, plz, city, purchase_date, purchase_price) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (code, name, address or None, plz or None, city or None,
-             purchase_date or None, price),
+            "INSERT INTO properties (code, name, address, plz, city, purchase_date) "
+            "VALUES (?,?,?,?,?,?)",
+            (code, name, address or None, plz or None, city or None, purchase_date or None),
         )
         property_id = cur.lastrowid
+        for doc_id in doc_ids:
+            conn.execute("UPDATE documents SET property_id=? WHERE id=?", (property_id, doc_id))
         conn.commit()
     except Exception as exc:
         conn.rollback()
         raise HTTPException(400, str(exc))
     finally:
         conn.close()
-
-    # Notarvertrag (Pflicht) + sonstige Unterlagen: sofort in Ordner 01 (Urkunden),
-    # in einem eigenen Unterordner je Immobilie: "01 Urkunden/IM01", "01 Urkunden/IM02" ...
-    datum = purchase_date or datetime.now().strftime("%Y-%m-%d")
-    urkunden = folder_dir("01") / code
-    urkunden.mkdir(parents=True, exist_ok=True)
-
-    async def _ablegen(up: UploadFile, doc_type: str) -> int:
-        suffix = Path(up.filename or "datei.pdf").suffix or ".pdf"
-        ziel = unique_path(urkunden / (sanitize_filename(f"{datum}_{doc_type}_{code}") + suffix))
-        ziel.write_bytes(await up.read())
-        conn = get_connection()
-        try:
-            cur = conn.execute(
-                "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status, property_id) "
-                "VALUES ('01', ?, ?, ?, '', 'approved', ?)",
-                (doc_type, f"{doc_type} {code} – {name}", str(ziel), property_id),
-            )
-            conn.commit()
-            return cur.lastrowid
-        finally:
-            conn.close()
-
-    try:
-        # Notarvertrag aus der Inbox in Ordner 01 (Urkunden) verschieben + Schema-Name
-        suffix = notar_src.suffix or ".pdf"
-        ziel = unique_path(urkunden / (sanitize_filename(f"{datum}_Notarvertrag_{code}") + suffix))
-        shutil.move(str(notar_src), str(ziel))
-        conn = get_connection()
-        try:
-            conn.execute(
-                "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status, property_id) "
-                "VALUES ('01', 'Notarvertrag', ?, ?, '', 'approved', ?)",
-                (f"Notarvertrag {code} – {name}", str(ziel), property_id),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-        for f in sonstige:
-            if f and f.filename:
-                await _ablegen(f, "Sonstige Unterlage")
-    except Exception as exc:
-        raise HTTPException(
-            500, f"Notarvertrag konnte nicht in Ordner 01 abgelegt werden: {type(exc).__name__}: {exc}")
 
     return {"id": property_id}
 
