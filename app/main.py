@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.8.1"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -1444,6 +1444,7 @@ async def analyze_notar(
         "Sie steht typischerweise nahe bei Woertern wie 'belegenes Grundstueck', 'Lage des Grundstuecks', "
         "'Kaufobjekt' oder in der Ueberschrift des Vertrags. "
         "NICHT die Adresse des Notars, des Verkaeufers oder des Kaeufers angeben!\n"
+        "'plz': die 5-stellige Postleitzahl, die im Text direkt vor dem Ort des Kaufobjekts steht (nicht die PLZ des Notars!).\n"
         "'uebergabe' ist das Datum des Uebergabevertrags bzw. Kaufvertrags (JJJJ-MM-TT), falls erkennbar.\n"
         "'dateiname' ist ein Vorschlag: Datum als JJJJ-MM-TT gefolgt von '_Notarvertrag'.\n"
         "Nur Werte, die wirklich im Text stehen. NICHT raten; nicht Erkennbares leer lassen."
@@ -1786,7 +1787,7 @@ def list_properties():
     try:
         out = []
         for r in conn.execute(
-            "SELECT id, code, name, address, city, purchase_date, purchase_price "
+            "SELECT id, code, name, address, plz, city, purchase_date, purchase_price "
             "FROM properties ORDER BY code"
         ).fetchall():
             d = dict(r)

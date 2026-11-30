@@ -118,10 +118,10 @@
     </div>
     <form id="form-property" class="form-panel hidden">
       <h3>Neues Objekt anlegen</h3>
-      <div class="grid prop-step1">
+      <div class="grid prop-step1" id="p-step1">
         <label>Code<input id="p-code" required readonly class="readonly-gray code-input"></label>
       </div>
-      <label class="dz-label">Notarvertrag (Pflichtfeld)</label>
+      <label class="dz-label" id="p-notar-label">Notarvertrag (Pflichtfeld)</label>
       <div id="p-notar-drop" class="dropzone small-dropzone">
         <span class="dz-icon">⇩</span>
         <span class="dz-text">Notarvertrag hierher ziehen oder klicken zum Auswählen (mehrere Bilder/PDF möglich)</span>
@@ -130,7 +130,7 @@
       <div id="p-notar-control" class="hidden">
         <h4 class="sub-head">Kontrolle – Passt der Notarvertrag so?</h4>
         <div id="p-notar-pages" class="pages-row"></div>
-        <label class="dz-label">Dateiname (Vorschlag von der KI)<input id="p-notar-name"></label>
+        <label class="dz-label">Vorschlag eines Dateinamens:<input id="p-notar-name"></label>
         <div class="actions">
           <button type="button" id="p-notar-analyze" class="btn primary">Zusammenfügen, Ablegen und Auswerten</button>
           <button type="button" id="p-notar-cancel" class="btn danger">✘ Andere Dateien wählen</button>
@@ -162,7 +162,7 @@
         <div id="p-sonstige-control" class="hidden">
           <h4 class="sub-head">Kontrolle – Passt die Unterlage so?</h4>
           <div id="p-sonstige-pages" class="pages-row"></div>
-          <label class="dz-label">Dateiname (Vorschlag von der KI)<input id="p-sonstige-name"></label>
+          <label class="dz-label">Vorschlag eines Dateinamens:<input id="p-sonstige-name"></label>
           <div class="actions">
             <button type="button" id="p-sonstige-ablegen-btn" class="btn primary">Datei ablegen</button>
             <button type="button" id="p-sonstige-cancel" class="btn danger">✘ Andere Dateien wählen</button>

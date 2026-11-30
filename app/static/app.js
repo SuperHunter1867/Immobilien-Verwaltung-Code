@@ -502,6 +502,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-notar-control").classList.add("hidden");
     $("p-notar-done").classList.add("hidden");
     $("p-notar-drop").classList.remove("hidden");
+    $("p-notar-label").classList.remove("hidden");
+    $("p-step1").classList.remove("hidden");
     $("p-fields").classList.add("hidden");
     $("p-sonstige").classList.add("hidden");
     $("p-sonstige-drop").classList.remove("hidden");
@@ -580,13 +582,18 @@ document.addEventListener("DOMContentLoaded", () => {
     catch (e) { alert("Fehler beim \u00d6ffnen: " + e.message); }
   });
 
-  // ---- Stufe 2: "Auswahl bestaetigen" oeffnet die Sonstige-Unterlagen-Stufe ----
+  // ---- Stufe 2: "Auswahl bestaetigen" klappt alles zu, nur Sonstige-Unterlagen bleibt offen ----
   $("form-property").addEventListener("submit", e => {
     e.preventDefault();
     if (!pNotarDocId) {
       alert("Bitte zuerst den Notarvertrag zusammenf\u00fcgen, ablegen und auswerten.");
       return;
     }
+    $("p-step1").classList.add("hidden");
+    $("p-notar-label").classList.add("hidden");
+    $("p-notar-drop").classList.add("hidden");
+    $("p-notar-done").classList.add("hidden");
+    $("p-fields").classList.add("hidden");
     $("p-sonstige").classList.remove("hidden");
     $("p-sonstige").scrollIntoView({ behavior: "smooth", block: "nearest" });
     setMsg("Auswahl best\u00e4tigt. Jetzt optional sonstige Unterlagen einspielen \u2013 oder unten \u201eObjekt speichern\u201c klicken.");
@@ -683,6 +690,8 @@ document.addEventListener("DOMContentLoaded", () => {
       $("p-notar-control").classList.add("hidden");
       $("p-notar-done").classList.add("hidden");
       $("p-notar-drop").classList.remove("hidden");
+      $("p-notar-label").classList.remove("hidden");
+      $("p-step1").classList.remove("hidden");
       $("p-fields").classList.add("hidden");
       $("p-sonstige").classList.add("hidden");
       $("p-sonstige-control").classList.add("hidden");

@@ -777,3 +777,6 @@ body.start-mode::before {
 .doc-hover:hover .doc-hover-menu { display: flex; flex-direction: column; gap: 2px; }
 .doc-hover-item { text-align: left; border: 0; background: transparent; padding: 6px 9px; border-radius: 6px; cursor: pointer; font-size: 0.84rem; color: #33414f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-hover-item:hover { background: #eef4f8; }
+
+/* ---- Vorschlag eines Dateinamens: Schreibflaeche ueber die volle Breite ---- */
+#p-notar-name, #p-sonstige-name { width: 100%; max-width: none; }
