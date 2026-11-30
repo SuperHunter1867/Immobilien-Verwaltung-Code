@@ -276,6 +276,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const leasedByProp = {};
     cachedUnits.forEach(u => { if (u.status === "vermietet") leasedByProp[u.property_id] = true; });
     const adresse = r => [r.address, [r.plz, r.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "\u2013";
+    document.querySelectorAll(".doc-hover-menu").forEach(m => m.remove());
     fill("tbl-properties", cachedProperties, [
       r => {
         const span = document.createElement("span");
@@ -294,7 +295,7 @@ document.addEventListener("DOMContentLoaded", () => {
         d.append(l1, l2);
         return d;
       },
-      r => leasedByProp[r.id] ? badge("vermietet", "green") : badge("frei", "blue"),
+      r => leasedByProp[r.id] ? badge("vermietet", "green") : badge("Leerstand", "red"),
       r => r.purchase_date || "\u2013",
       r => {
         if (r.notar_doc_id) {
@@ -336,7 +337,25 @@ document.addEventListener("DOMContentLoaded", () => {
             });
             menu.appendChild(it);
           });
-          wrap.append(btn, menu);
+          // Menue an den Body haengen und fix positionieren -> laeuft ueber den Tabellenrand
+          let hideTimer = null;
+          const openMenu = () => {
+            clearTimeout(hideTimer);
+            menu.classList.add("open");
+            const r = btn.getBoundingClientRect();
+            menu.style.top = (r.bottom + 4) + "px";
+            menu.style.left = Math.min(r.left, window.innerWidth - menu.offsetWidth - 12) + "px";
+          };
+          const closeMenu = () => { hideTimer = setTimeout(() => menu.classList.remove("open"), 250); };
+          wrap.addEventListener("mouseenter", openMenu);
+          wrap.addEventListener("mouseleave", closeMenu);
+          menu.addEventListener("mouseenter", openMenu);
+          menu.addEventListener("mouseleave", closeMenu);
+          btn.addEventListener("click", ev => {
+            ev.stopPropagation();
+            menu.classList.contains("open") ? menu.classList.remove("open") : openMenu();
+          });
+          document.body.appendChild(menu);
           return wrap;
         }
         const span = document.createElement("span");
@@ -483,8 +502,46 @@ document.addEventListener("DOMContentLoaded", () => {
     inputEl.addEventListener("change", () => onFiles([...inputEl.files]));
   }
 
+  // ---- Finanzierung: Kreditfinanziert (blau) / Eigenfinanziert (gelb) ----
+  let pFinanzierung = "";
+  function setFinanzierung(wert) {
+    pFinanzierung = wert;
+    $("fin-kredit").classList.toggle("active", wert === "kredit");
+    $("fin-eigen").classList.toggle("active", wert === "eigen");
+  }
+  $("fin-kredit").addEventListener("click", () => setFinanzierung(pFinanzierung === "kredit" ? "" : "kredit"));
+  $("fin-eigen").addEventListener("click", () => setFinanzierung(pFinanzierung === "eigen" ? "" : "eigen"));
+
+  // ---- Abbrechen-Button neben "Neue Immobilie" (nicht-technisch: "Doch nicht") ----
+  function closePropForm() {
+    $("form-property").classList.add("hidden");
+    $("btn-prop-abbruch").classList.add("hidden");
+    // Formular-Zustand zuruecksetzen
+    pNotarFiles = []; pNotarDocId = null; pNotarNameTouched = false;
+    pSonsFiles = []; pSonsNameTouched = false; sonstigeDocIds = []; pFinanzierung = "";
+    setFinanzierung("");
+    $("p-notarvertrag").value = "";
+    $("p-notar-pages").innerHTML = "";
+    $("p-notar-name").value = "";
+    $("p-notar-control").classList.add("hidden");
+    $("p-notar-done").classList.add("hidden");
+    $("p-notar-drop").classList.remove("hidden");
+    $("p-notar-label").classList.remove("hidden");
+    $("p-step1").classList.remove("hidden");
+    $("p-fields").classList.add("hidden");
+    $("p-sonstige").classList.add("hidden");
+    $("p-sonstige-drop").classList.remove("hidden");
+    $("p-sonstige-control").classList.add("hidden");
+    $("p-sonstige-pages").innerHTML = "";
+    $("p-sonstige-name").value = "";
+    $("p-sonstige-list").innerHTML = "";
+    $("form-property").reset();
+  }
+  $("btn-prop-abbruch").addEventListener("click", closePropForm);
+
   $("btn-show-prop-form").addEventListener("click", () => {
     $("form-property").classList.toggle("hidden");
+    $("btn-prop-abbruch").classList.toggle("hidden", $("form-property").classList.contains("hidden"));
     if ($("form-property").classList.contains("hidden")) return;
     // Code automatisch: IM01 bei leerer Liste, sonst fortlaufend IM02, IM03 ...
     let n = 1;
@@ -520,7 +577,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function onNotarFiles(files) {
     pNotarFiles = files;
     pNotarNameTouched = false;
-    $("p-notar-name").value = todayStr() + "_Notarvertrag_" + ($("p-code").value || "IM00");
+    $("p-notar-name").value = ($("p-code").value || "IM00") + "_Notarvertrag_" + todayStr();
     notarRedraw();
     $("p-notar-control").classList.toggle("hidden", !files.length);
     $("p-notar-done").classList.add("hidden");
@@ -596,7 +653,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-fields").classList.add("hidden");
     $("p-sonstige").classList.remove("hidden");
     $("p-sonstige").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    setMsg("Auswahl best\u00e4tigt. Jetzt optional sonstige Unterlagen einspielen \u2013 oder unten \u201eObjekt speichern\u201c klicken.");
+    setMsg("Auswahl best\u00e4tigt. Jetzt optional sonstige Unterlagen einspielen \u2013 oder unten \u201eObjekt anlegen\u201c klicken.");
   });
 
   // ---- Stufe 3: Sonstige Unterlagen (Schleife: einwerfen -> ablegen -> naechste) ----
@@ -614,8 +671,9 @@ document.addEventListener("DOMContentLoaded", () => {
     // KI-Vorschlag fuer den Dateinamen holen
     const fd = new FormData();
     pSonsFiles.forEach(f => fd.append("files", f));
+    fd.append("code", $("p-code").value);
     api("/api/properties/sonstige-vorschlag", { method: "POST", body: fd }).then(r => {
-      if (!pSonsNameTouched) $("p-sonstige-name").value = r.dateiname || todayStr() + "_Unterlage";
+      if (!pSonsNameTouched) $("p-sonstige-name").value = r.dateiname || (($("p-code").value || "IM00") + "_Sonstige Unterlage_Unterlage_" + todayStr());
       $("p-sonstige-name").placeholder = "";
       if (r.hinweis) setMsg(r.hinweis);
     }).catch(e => {
@@ -648,7 +706,7 @@ document.addEventListener("DOMContentLoaded", () => {
       $("p-sonstige-name").value = "";
       $("p-sonstige-control").classList.add("hidden");
       $("p-sonstige-drop").classList.remove("hidden");
-      setMsg("Unterlage abgelegt. Die n\u00e4chste kann eingeworfen werden \u2013 oder \u201eObjekt speichern\u201c.");
+      setMsg("Unterlage abgelegt. Die n\u00e4chste kann eingeworfen werden \u2013 oder \u201eObjekt anlegen\u201c.");
     } catch (e) {
       alert("Fehler beim Ablegen: " + e.message);
     }
@@ -680,11 +738,14 @@ document.addEventListener("DOMContentLoaded", () => {
       fd.append("plz", $("p-plz").value || "");
       fd.append("city", $("p-city").value || "");
       fd.append("purchase_date", $("p-purchase_date").value || "");
+      fd.append("finanzierung", pFinanzierung || "");
       fd.append("notar_doc_id", pNotarDocId || 0);
       fd.append("sonstige_doc_ids", sonstigeDocIds.join(","));
       await api("/api/properties", { method: "POST", body: fd });
       $("form-property").classList.add("hidden");
       $("form-property").reset();
+      $("btn-prop-abbruch").classList.add("hidden");
+      pFinanzierung = ""; setFinanzierung("");
       pNotarFiles = []; pNotarDocId = null; pNotarNameTouched = false;
       pSonsFiles = []; pSonsNameTouched = false; sonstigeDocIds = [];
       $("p-notar-control").classList.add("hidden");

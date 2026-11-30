@@ -115,6 +115,7 @@
   <section id="page-objects" class="page">
     <div class="page-head"><h1>Immobilienbestand</h1>
       <button class="btn primary" id="btn-show-prop-form">＋ Neue Immobilie</button>
+      <button class="btn danger hidden" id="btn-prop-abbruch" title="Formular schließen, nichts wird gespeichert">Doch nicht</button>
     </div>
     <form id="form-property" class="form-panel hidden">
       <h3>Neues Objekt anlegen</h3>
@@ -128,12 +129,12 @@
         <input type="file" id="p-notarvertrag" multiple required accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
       </div>
       <div id="p-notar-control" class="hidden">
-        <h4 class="sub-head">Kontrolle – Passt der Notarvertrag so?</h4>
+        <h4 class="sub-head">Kontrolle – Sortiere den Notarvertrag</h4>
         <div id="p-notar-pages" class="pages-row"></div>
         <label class="dz-label">Vorschlag eines Dateinamens:<input id="p-notar-name"></label>
         <div class="actions">
           <button type="button" id="p-notar-analyze" class="btn primary">Zusammenfügen, Ablegen und Auswerten</button>
-          <button type="button" id="p-notar-cancel" class="btn danger">✘ Andere Dateien wählen</button>
+          <button type="button" id="p-notar-cancel" class="btn danger">✘ Auswahl abbrechen</button>
         </div>
       </div>
       <div id="p-notar-done" class="hidden">
@@ -142,12 +143,18 @@
         <button type="button" id="p-notar-open" class="btn secondary">📄 Notarvertrag ansehen</button>
       </div>
       <div id="p-fields" class="hidden">
-        <h4 class="sub-head">Daten laut Vertrag – bitte prüfen</h4>
+        <h4 class="sub-head">Daten laut Notarvertrag – bitte prüfen:</h4>
         <div class="grid">
           <label>Straße und Nummer<input id="p-address" required></label>
           <label>Postleitzahl<input id="p-plz" required inputmode="numeric" maxlength="5" placeholder="z. B. 39317"></label>
           <label>Ort<input id="p-city" required></label>
-          <label>Übergabevertrag<input type="date" id="p-purchase_date"></label>
+          <label>Übergabedatum (Auflassung)<input type="date" id="p-purchase_date"></label>
+          <label>Finanzierung
+            <div class="finanz-row">
+              <button type="button" id="fin-kredit" class="fin-box blue">Kreditfinanziert</button>
+              <button type="button" id="fin-eigen" class="fin-box yellow">Eigenfinanziert</button>
+            </div>
+          </label>
         </div>
         <div class="actions"><button type="submit" class="btn primary">Auswahl bestätigen</button></div>
       </div>
@@ -160,22 +167,22 @@
           <input type="file" id="p-sonstige-files" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
         </div>
         <div id="p-sonstige-control" class="hidden">
-          <h4 class="sub-head">Kontrolle – Passt die Unterlage so?</h4>
+          <h4 class="sub-head">Kontrolle – Sortiere die Sonstige Unterlage</h4>
           <div id="p-sonstige-pages" class="pages-row"></div>
           <label class="dz-label">Vorschlag eines Dateinamens:<input id="p-sonstige-name"></label>
           <div class="actions">
             <button type="button" id="p-sonstige-ablegen-btn" class="btn primary">Datei ablegen</button>
-            <button type="button" id="p-sonstige-cancel" class="btn danger">✘ Andere Dateien wählen</button>
+            <button type="button" id="p-sonstige-cancel" class="btn danger">✘ Auswahl abbrechen</button>
           </div>
         </div>
         <ul id="p-sonstige-list" class="hint" style="margin: 6px 0 0; padding-left: 18px;"></ul>
-        <div class="actions"><button type="button" id="p-sonstige-save" class="btn primary">Objekt speichern</button></div>
+        <div class="actions"><button type="button" id="p-sonstige-save" class="btn primary">Objekt anlegen</button></div>
       </div>
     </form>
     <div id="prop-ai-status" class="status-line subtle corner-status"></div>
     <div class="table-wrap">
       <table id="tbl-properties">
-        <thead><tr><th>Code</th><th>Adresse</th><th>Status</th><th>Übergabevertrag</th><th>Notarvertrag</th><th>Sonstige Unterlagen</th></tr></thead>
+        <thead><tr><th>Code</th><th>Adresse</th><th>Status</th><th>Übergabedatum</th><th>Notarvertrag</th><th>Sonstige Unterlagen</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

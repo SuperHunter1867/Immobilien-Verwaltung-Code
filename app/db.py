@@ -347,6 +347,7 @@ def init_db() -> None:
 
     _ensure_columns(conn, "properties", [
         ("plz", "TEXT"),
+        ("finanzierung", "TEXT"),
     ])
     _ensure_columns(conn, "documents", [
         ("amount", "REAL"),

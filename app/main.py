@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.8.1"
+APP_VERSION = "1.8.2"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -1439,14 +1439,14 @@ async def analyze_notar(
         "Antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text):\n"
         '{\"strasse\": \"Strasse und Hausnummer oder leer\", \"plz\": \"5-stellige Postleitzahl oder leer\", '
         '\"ort\": \"Ort oder leer\", \"uebergabe\": \"JJJJ-MM-TT oder leer\", '
-        '\"dateiname\": \"JJJJ-MM-TT_Notarvertrag\"}\n'
+        '"datum": "JJJJ-MM-TT oder leer"}\n'
         "WICHTIG: Gesucht ist die Adresse des VERKAUFSOBJEKTS (das gekaufte Grundstueck / die gekaufte Wohnung). "
         "Sie steht typischerweise nahe bei Woertern wie 'belegenes Grundstueck', 'Lage des Grundstuecks', "
         "'Kaufobjekt' oder in der Ueberschrift des Vertrags. "
         "NICHT die Adresse des Notars, des Verkaeufers oder des Kaeufers angeben!\n"
         "'plz': die 5-stellige Postleitzahl, die im Text direkt vor dem Ort des Kaufobjekts steht (nicht die PLZ des Notars!).\n"
-        "'uebergabe' ist das Datum des Uebergabevertrags bzw. Kaufvertrags (JJJJ-MM-TT), falls erkennbar.\n"
-        "'dateiname' ist ein Vorschlag: Datum als JJJJ-MM-TT gefolgt von '_Notarvertrag'.\n"
+        "'uebergabe' ist das Datum der AUFLASSUNG bzw. des Uebergabevertrags (JJJJ-MM-TT), falls erkennbar.\n"
+        "'datum' ist das Datum des Schreibens (Datum des Vertrags, JJJJ-MM-TT), falls erkennbar.\n"
         "Nur Werte, die wirklich im Text stehen. NICHT raten; nicht Erkennbares leer lassen."
     )
     full_prompt = prompt + "\n\nVertragstext:\n" + text[:6000]
@@ -1488,14 +1488,15 @@ async def analyze_notar(
             "ort": (proposal.get("ort") or "").strip(),
             "uebergabe": (proposal.get("uebergabe") or "").strip(),
         }
-        ki_name = str(proposal.get("dateiname") or "").strip()
+        ki_datum = str(proposal.get("datum") or "").strip()
 
     # Dateiname: KI-Vorschlag, AUSSER Dominik hat selbst einen eingetragen
     final_name = (dateiname or "").strip() if str(dateiname_bearbeitet).lower() in ("1", "true", "yes") else ""
     if not final_name:
-        final_name = ki_name
-    if not final_name:
-        final_name = f"{datetime.now().strftime('%Y-%m-%d')}_Notarvertrag_{code}"
+        datum_schreiben = ki_datum
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", datum_schreiben):
+            datum_schreiben = datetime.now().strftime("%Y-%m-%d")
+        final_name = f"{code}_Notarvertrag_{datum_schreiben}"
     final_name = sanitize_filename(final_name) or f"{datetime.now().strftime('%Y-%m-%d')}_Notarvertrag_{code}"
     if not final_name.lower().endswith(".pdf"):
         final_name += ".pdf"
@@ -1530,7 +1531,10 @@ async def analyze_notar(
 
 # ---------------------------------------------------------------- Sonstige Unterlagen (Stufe nach "Auswahl bestaetigen")
 @app.post("/api/properties/sonstige-vorschlag")
-async def sonstige_vorschlag(files: list[UploadFile] = File(...)):
+async def sonstige_vorschlag(
+    files: list[UploadFile] = File(...),
+    code: str = Form(""),
+):
     """KI-Vorschlag fuer den Dateinamen einer sonstigen Unterlage (nur Vorschlag, noch kein Ablegen)."""
     if not files:
         raise HTTPException(422, "Keine Datei uebergeben.")
@@ -1554,7 +1558,8 @@ async def sonstige_vorschlag(files: list[UploadFile] = File(...)):
         for t in saved:
             t.unlink(missing_ok=True)
 
-    fallback = f"{datetime.now().strftime('%Y-%m-%d')}_Unterlage"
+    code = (code or "").strip() or "IM00"
+    fallback = f"{code}_Sonstige Unterlage_Unterlage_{datetime.now().strftime('%Y-%m-%d')}"
     if not text.strip():
         return {"dateiname": fallback,
                 "hinweis": "Inhalt konnte nicht gelesen werden \u2013 Dateiname bitte von Hand anpassen."}
@@ -1567,11 +1572,12 @@ async def sonstige_vorschlag(files: list[UploadFile] = File(...)):
         "(z. B. Energieausweis, Grundbuchauszug, Bauplan, Wohnflaechenberechnung).\n"
         "Antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text):\n"
         '{\"dateiname\": \"JJJJ-MM-TT_Short-Stichwort\"}\n'
-        "Datum: Datum der Unterlage aus dem Text (JJJJ-MM-TT); wenn nicht erkennbar, leer lassen.\n"
-        "Stichwort: 1-3 Woerter, was die Unterlage ist (z. B. Energieausweis, Grundbuchauszug, Bauplan).\n"
+        "Datum: Datum des Schreibens aus dem Text (JJJJ-MM-TT); wenn nicht erkennbar, leer lassen.\n"
+        "Stichwort: was die Unterlage ist (z. B. Energieausweis, Grundbuchauszug, Bauplan).\n"
         "Nur Werte, die wirklich im Text stehen. NICHT raten."
     )
-    name = ""
+    stichwort = ""
+    datum = ""
     for model in OLLAMA_MODELS:
         try:
             resp = httpx.post(
@@ -1583,17 +1589,19 @@ async def sonstige_vorschlag(files: list[UploadFile] = File(...)):
             resp.raise_for_status()
             _m = re.search(r"\{.*\}", resp.json()["response"], re.DOTALL)
             if _m:
-                name = str(json.loads(_m.group(0)).get("dateiname") or "").strip()
-                if name:
+                antwort = json.loads(_m.group(0))
+                stichwort = str(antwort.get("stichwort") or "").strip()
+                datum = str(antwort.get("datum") or "").strip()
+                if stichwort:
                     break
         except Exception:
             continue
-    if not name:
+    if not stichwort and not datum:
         return {"dateiname": fallback,
-                "hinweis": "Die KI konnte keinen Dateinamen vorschlagen \u2013 bitte von Hand anpassen."}
-    name = sanitize_filename(name)
-    if not re.match(r"^\d{4}-\d{2}-\d{2}_", name):
-        name = datetime.now().strftime("%Y-%m-%d") + "_" + name
+                "hinweis": "Die KI konnte nichts Vorschlagen \u2013 bitte von Hand anpassen."}
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", datum):
+        datum = datetime.now().strftime("%Y-%m-%d")
+    name = sanitize_filename(f"{code}_Sonstige Unterlage_{stichwort or 'Unterlage'}_{datum}")
     return {"dateiname": name}
 
 
@@ -1787,7 +1795,7 @@ def list_properties():
     try:
         out = []
         for r in conn.execute(
-            "SELECT id, code, name, address, plz, city, purchase_date, purchase_price "
+            "SELECT id, code, name, address, plz, city, purchase_date, purchase_price, finanzierung "
             "FROM properties ORDER BY code"
         ).fetchall():
             d = dict(r)
@@ -1817,6 +1825,7 @@ async def create_property(
     plz: str = Form(""),
     city: str = Form(""),
     purchase_date: str = Form(""),
+    finanzierung: str = Form(""),
     notar_doc_id: int = Form(0),
     sonstige_doc_ids: str = Form(""),
 ):
@@ -1845,10 +1854,12 @@ async def create_property(
 
     conn = get_connection()
     try:
+        fin = (finanzierung or "").strip().lower()
+        fin = fin if fin in ("kredit", "eigen") else None
         cur = conn.execute(
-            "INSERT INTO properties (code, name, address, plz, city, purchase_date) "
-            "VALUES (?,?,?,?,?,?)",
-            (code, name, address or None, plz or None, city or None, purchase_date or None),
+            "INSERT INTO properties (code, name, address, plz, city, purchase_date, finanzierung) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (code, name, address or None, plz or None, city or None, purchase_date or None, fin),
         )
         property_id = cur.lastrowid
         for doc_id in doc_ids:

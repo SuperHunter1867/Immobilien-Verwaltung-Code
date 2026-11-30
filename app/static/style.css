@@ -780,3 +780,17 @@ body.start-mode::before {
 
 /* ---- Vorschlag eines Dateinamens: Schreibflaeche ueber die volle Breite ---- */
 #p-notar-name, #p-sonstige-name { width: 100%; max-width: none; }
+
+/* ---- Finanzierung: Kreditfinanziert (blau) / Eigenfinanziert (gelb) ---- */
+.finanz-row { display: flex; gap: 8px; }
+.fin-box { border: 1.5px solid #cbd5e1; background: #f6f8fa; color: #64748b; border-radius: 8px; padding: 7px 14px; font-size: 0.85rem; font-weight: 700; cursor: pointer; opacity: 0.55; transition: all 0.15s ease; }
+.fin-box:hover { opacity: 0.85; }
+.fin-box.blue.active { border-color: #0284c7; background: #e6f4fb; color: #075985; opacity: 1; }
+.fin-box.yellow.active { border-color: #d9a406; background: #fdf7e0; color: #8a6d00; opacity: 1; }
+
+/* ---- Platz unter dem Namensfeld bis zu den Buttons ---- */
+#p-notar-name, #p-sonstige-name { margin-bottom: 16px; }
+
+/* ---- Hover-Menue Sonstige Unterlagen: laeuft ueber den Tabellenrand (fixed am Body) ---- */
+.doc-hover-menu { display: none; position: fixed; z-index: 300; top: 0; left: 0; min-width: 260px; max-width: 460px; background: #fff; border: 1px solid #dfe6ec; border-radius: 9px; box-shadow: 0 10px 30px rgba(38, 48, 59, 0.18); padding: 6px; }
+.doc-hover-menu.open { display: flex; flex-direction: column; gap: 2px; }
