@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.7.1"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -300,7 +300,8 @@ def parse_ai_json(content: str) -> dict:
     data = json.loads(match.group(0))
     folder = str(data.get("folder") or "").strip()
     if folder not in FOLDER_CODES:
-        folder = "00"
+        # Unklar: erster gueltiger Ordner (KI-Vorschlag wird von Dominik sowieso geprueft)
+        folder = CATEGORIES[0][0]
     amount = data.get("amount")
     try:
         amount = float(str(amount).replace(",", ".").replace("EUR", "").strip()) if amount else None
@@ -1699,9 +1700,11 @@ async def create_property(
     finally:
         conn.close()
 
-    # Notarvertrag (Pflicht) + sonstige/historische Unterlagen: sofort in Ordner 01 (Urkunden)
+    # Notarvertrag (Pflicht) + sonstige Unterlagen: sofort in Ordner 01 (Urkunden),
+    # in einem eigenen Unterordner je Immobilie: "01 Urkunden/IM01", "01 Urkunden/IM02" ...
     datum = purchase_date or datetime.now().strftime("%Y-%m-%d")
-    urkunden = folder_dir("01")
+    urkunden = folder_dir("01") / code
+    urkunden.mkdir(parents=True, exist_ok=True)
 
     async def _ablegen(up: UploadFile, doc_type: str) -> int:
         suffix = Path(up.filename or "datei.pdf").suffix or ".pdf"

@@ -348,6 +348,17 @@ document.addEventListener("DOMContentLoaded", () => {
     refreshPropAiStatus();
   });
 
+  $("p-notar-drop").addEventListener("dragover", e => { e.preventDefault(); $("p-notar-drop").classList.add("drag"); });
+  $("p-notar-drop").addEventListener("dragleave", () => $("p-notar-drop").classList.remove("drag"));
+  $("p-notar-drop").addEventListener("drop", e => {
+    e.preventDefault();
+    $("p-notar-drop").classList.remove("drag");
+    $("p-notarvertrag").files = e.dataTransfer.files;
+    pNotarFiles = [...e.dataTransfer.files];
+    renderNotarPages();
+    $("p-notar-control").classList.toggle("hidden", !pNotarFiles.length);
+    $("p-fields").classList.add("hidden");
+  });
   $("p-notarvertrag").addEventListener("change", () => {
     pNotarFiles = [...$("p-notarvertrag").files];
     renderNotarPages();
@@ -362,32 +373,85 @@ document.addEventListener("DOMContentLoaded", () => {
       const card = document.createElement("div");
       card.className = "page-card";
       const kind = fileKind(f.name);
+      let thumb;
       if (kind === "image") {
-        const im = document.createElement("img");
-        im.src = URL.createObjectURL(f);
-        im.className = "page-thumb";
-        im.onload = () => URL.revokeObjectURL(im.src);
-        card.appendChild(im);
+        thumb = document.createElement("img");
+        thumb.src = URL.createObjectURL(f);
+        thumb.className = "page-thumb";
+        thumb.onload = () => URL.revokeObjectURL(thumb.src);
       } else {
-        const ph = document.createElement("div");
-        ph.className = "page-thumb pdf";
-        ph.textContent = "\u{1F4C4} PDF";
-        card.appendChild(ph);
+        thumb = document.createElement("div");
+        thumb.className = "page-thumb pdf";
+        thumb.textContent = "\u{1F4C4} PDF";
       }
+      thumb.title = "Klicken: gross anzeigen";
+      thumb.style.cursor = "zoom-in";
+      thumb.addEventListener("click", () => showLightbox(f));
+      card.appendChild(thumb);
       const lab = document.createElement("span");
       lab.className = "muted small";
       lab.textContent = "Seite " + (i + 1);
+      const btns = document.createElement("div");
+      btns.className = "page-btns";
+      const bL = document.createElement("button");
+      bL.type = "button"; bL.className = "btn secondary"; bL.textContent = "\u25c0";
+      bL.title = "Nach vorne schieben"; bL.disabled = i === 0;
+      bL.addEventListener("click", () => { movePage(i, -1); });
+      const bR = document.createElement("button");
+      bR.type = "button"; bR.className = "btn secondary"; bR.textContent = "\u25b6";
+      bR.title = "Nach hinten schieben"; bR.disabled = i === pNotarFiles.length - 1;
+      bR.addEventListener("click", () => { movePage(i, +1); });
       const rot = document.createElement("button");
-      rot.type = "button"; rot.className = "btn secondary"; rot.textContent = "\u21bb Drehen";
+      rot.type = "button"; rot.className = "btn secondary"; rot.textContent = "\u21bb";
       if (kind === "image") {
         rot.title = "Bild um 90 Grad drehen";
         rot.addEventListener("click", () => rotatePage(i));
       } else {
         rot.disabled = true; rot.title = "Nur Bilder koennen gedreht werden";
       }
-      card.append(lab, rot);
+      btns.append(bL, bR, rot);
+      card.append(lab, btns);
       row.appendChild(card);
     });
+  }
+
+  function movePage(i, dir) {
+    const j = i + dir;
+    if (j < 0 || j >= pNotarFiles.length) return;
+    [pNotarFiles[i], pNotarFiles[j]] = [pNotarFiles[j], pNotarFiles[i]];
+    renderNotarPages();
+  }
+
+  function showLightbox(f) {
+    let lb = document.getElementById("lightbox");
+    if (!lb) {
+      lb = document.createElement("div");
+      lb.id = "lightbox";
+      lb.className = "lightbox";
+      lb.addEventListener("click", () => lb.classList.add("hidden"));
+      document.body.appendChild(lb);
+    }
+    lb.innerHTML = "";
+    lb.classList.remove("hidden");
+    const kind = fileKind(f.name);
+    if (kind === "image") {
+      const im = document.createElement("img");
+      im.src = URL.createObjectURL(f);
+      im.onload = () => URL.revokeObjectURL(im.src);
+      lb.appendChild(im);
+    } else if (kind === "video") {
+      const v = document.createElement("video");
+      v.src = URL.createObjectURL(f); v.controls = true;
+      lb.appendChild(v);
+    } else {
+      const fr = document.createElement("iframe");
+      fr.src = URL.createObjectURL(f);
+      lb.appendChild(fr);
+    }
+    const hint = document.createElement("p");
+    hint.className = "lightbox-hint";
+    hint.textContent = "Klicken zum Schlie\u00dfen \u2013 " + f.name;
+    lb.appendChild(hint);
   }
 
   async function rotatePage(i) {

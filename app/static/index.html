@@ -118,9 +118,14 @@
     </div>
     <form id="form-property" class="form-panel hidden">
       <h3>Neues Objekt anlegen</h3>
-      <div class="grid">
-        <label>Code<input id="p-code" required readonly class="readonly-gray"></label>
-        <label>Notarvertrag (Pflichtfeld – mehrere Bilder oder PDF)<input type="file" id="p-notarvertrag" multiple required accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp"></label>
+      <div class="grid prop-step1">
+        <label>Code<input id="p-code" required readonly class="readonly-gray code-input"></label>
+      </div>
+      <label class="dz-label">Notarvertrag (Pflichtfeld – mehrere Bilder oder PDF)</label>
+      <div id="p-notar-drop" class="dropzone small-dropzone">
+        <span class="dz-icon">⇩</span>
+        <span class="dz-text">Notarvertrag hierher ziehen oder klicken zum Auswählen – mehrere Bilder/PDF möglich</span>
+        <input type="file" id="p-notarvertrag" multiple required accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
       </div>
       <div id="p-notar-control" class="hidden">
         <h4 class="sub-head">Kontrolle – Passt der Notarvertrag so?</h4>
