@@ -781,3 +781,25 @@ body::after {
 /* ---- Code-Badges: IM01/MV-Codes grau hinterlegt (Grundtugend-Design) ---- */
 .code-badge { display: inline-block; background: #e2e7ee; color: #4a5560; padding: 2px 9px; border-radius: 6px; font-weight: 700; font-size: 0.84rem; letter-spacing: 0.02em; cursor: default; }
 .readonly-gray { background: #e9edf2 !important; color: #7c8ea3; cursor: not-allowed; }
+
+/* ---- Dezente Schattierungen & Grafierungen (v1.7) ---- */
+body::before {
+  content: "";
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(520px 320px at 0% 0%, rgba(62, 189, 182, 0.05), transparent 62%),
+    radial-gradient(560px 360px at 100% 0%, rgba(62, 189, 182, 0.04), transparent 62%),
+    radial-gradient(460px 280px at 0% 100%, rgba(232, 115, 90, 0.025), transparent 65%),
+    radial-gradient(520px 320px at 100% 100%, rgba(62, 189, 182, 0.045), transparent 62%);
+}
+.card-panel { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 130px); box-shadow: 0 1px 2px rgba(38, 48, 59, 0.04), 0 6px 20px rgba(38, 48, 59, 0.06); }
+.tile.big { box-shadow: 0 2px 6px rgba(38, 48, 59, 0.06), 0 10px 26px rgba(38, 48, 59, 0.07); }
+
+/* ---- Notarvertrag: Seiten zur Kontrolle + Drehen ---- */
+.pages-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
+.page-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 1px solid #dfe6ec; border-radius: 8px; background: #fff; }
+.page-thumb { width: 84px; height: 108px; object-fit: cover; border-radius: 6px; border: 1px solid #e3e8ee; }
+.page-thumb.pdf { display: flex; align-items: center; justify-content: center; font-size: 0.75rem; color: #5c6b7c; background: #f4f7fa; }
+
+/* ---- Ollama-Statuskaestchen unten rechts ---- */
+.corner-status { position: fixed; right: 18px; bottom: 14px; z-index: 60; box-shadow: 0 4px 14px rgba(38, 48, 59, 0.12); max-width: 340px; }

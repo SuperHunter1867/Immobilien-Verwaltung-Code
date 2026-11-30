@@ -119,17 +119,30 @@
     <form id="form-property" class="form-panel hidden">
       <h3>Neues Objekt anlegen</h3>
       <div class="grid">
-        <label>Code (automatisch: IM01, IM02 ...)<input id="p-code" required readonly class="readonly-gray"></label>
-        <label>Straße und Nummer<input id="p-address" required></label>
-        <label>Postleitzahl<input id="p-plz" required inputmode="numeric" maxlength="5" placeholder="z. B. 39317"></label>
-        <label>Ort<input id="p-city" required></label>
-        <label>Übergabevertrag<input type="date" id="p-purchase_date"></label>
-        <label>Kaufpreis (EUR)<input type="text" id="p-purchase_price" required inputmode="decimal" placeholder="z. B. 100.000,50"></label>
-        <label>Notarvertrag (Pflichtfeld)<input type="file" id="p-notarvertrag" required accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.heic,.tif,.tiff"></label>
-        <label>Sonstige / historische Unterlagen (optional)<input type="file" id="p-sonstige" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.heic,.tif,.tiff"></label>
+        <label>Code<input id="p-code" required readonly class="readonly-gray"></label>
+        <label>Notarvertrag (Pflichtfeld – mehrere Bilder oder PDF)<input type="file" id="p-notarvertrag" multiple required accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp"></label>
       </div>
-      <div class="actions"><button type="submit" class="btn primary">Objekt speichern</button></div>
+      <div id="p-notar-control" class="hidden">
+        <h4 class="sub-head">Kontrolle – Passt der Notarvertrag so?</h4>
+        <div id="p-notar-pages" class="pages-row"></div>
+        <div class="actions">
+          <button type="button" id="p-notar-analyze" class="btn primary">✔ Passt – auswerten</button>
+          <button type="button" id="p-notar-cancel" class="btn danger">✘ Andere Dateien wählen</button>
+        </div>
+      </div>
+      <div id="p-fields" class="hidden">
+        <div class="grid">
+          <label>Straße und Nummer<input id="p-address" required></label>
+          <label>Postleitzahl<input id="p-plz" required inputmode="numeric" maxlength="5" placeholder="z. B. 39317"></label>
+          <label>Ort<input id="p-city" required></label>
+          <label>Übergabevertrag<input type="date" id="p-purchase_date"></label>
+          <label>Kaufpreis (EUR)<input type="text" id="p-purchase_price" required inputmode="decimal" placeholder="z. B. 100.000,50"></label>
+          <label>Sonstige Unterlagen (optional)<input type="file" id="p-sonstige" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.heic,.tif,.tiff"></label>
+        </div>
+        <div class="actions"><button type="submit" class="btn primary">Objekt speichern</button></div>
+      </div>
     </form>
+    <div id="prop-ai-status" class="status-line subtle corner-status"></div>
     <div class="table-wrap">
       <table id="tbl-properties">
         <thead><tr><th>Code</th><th>Immobilie (Adresse)</th><th>Status</th><th>Übergabevertrag</th><th>Kaufpreis</th><th>Notarvertrag</th></tr></thead>

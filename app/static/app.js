@@ -316,6 +316,10 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // ===== Neues Objekt: Stufen-Flow (Code + Notarvertrag zuerst, dann Auswertung, dann Felder) =====
+  let pNotarFiles = [];
+  let pNotarInboxName = null;
+
   // Kaufpreis im deutschen Format anzeigen (z. B. 100.000,50)
   $("p-purchase_price").addEventListener("blur", () => {
     const raw = $("p-purchase_price").value.trim();
@@ -325,11 +329,125 @@ document.addEventListener("DOMContentLoaded", () => {
       n.toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   });
 
+  $("btn-show-prop-form").addEventListener("click", () => {
+    $("form-property").classList.toggle("hidden");
+    if ($("form-property").classList.contains("hidden")) return;
+    // Code automatisch: IM01 bei leerer Liste, sonst fortlaufend IM02, IM03 ...
+    let n = 1;
+    if (cachedProperties.length) {
+      const last = cachedProperties[cachedProperties.length - 1].code;
+      n = parseInt(last.replace(/\D/g, ""), 10) + 1;
+    }
+    $("p-code").value = "IM" + String(n).padStart(2, "0");
+    // Stufe 1 zuruecksetzen
+    pNotarFiles = []; pNotarInboxName = null;
+    $("p-notarvertrag").value = "";
+    $("p-notar-pages").innerHTML = "";
+    $("p-notar-control").classList.add("hidden");
+    $("p-fields").classList.add("hidden");
+    refreshPropAiStatus();
+  });
+
+  $("p-notarvertrag").addEventListener("change", () => {
+    pNotarFiles = [...$("p-notarvertrag").files];
+    renderNotarPages();
+    $("p-notar-control").classList.toggle("hidden", !pNotarFiles.length);
+    $("p-fields").classList.add("hidden");
+  });
+
+  function renderNotarPages() {
+    const row = $("p-notar-pages");
+    row.innerHTML = "";
+    pNotarFiles.forEach((f, i) => {
+      const card = document.createElement("div");
+      card.className = "page-card";
+      const kind = fileKind(f.name);
+      if (kind === "image") {
+        const im = document.createElement("img");
+        im.src = URL.createObjectURL(f);
+        im.className = "page-thumb";
+        im.onload = () => URL.revokeObjectURL(im.src);
+        card.appendChild(im);
+      } else {
+        const ph = document.createElement("div");
+        ph.className = "page-thumb pdf";
+        ph.textContent = "\u{1F4C4} PDF";
+        card.appendChild(ph);
+      }
+      const lab = document.createElement("span");
+      lab.className = "muted small";
+      lab.textContent = "Seite " + (i + 1);
+      const rot = document.createElement("button");
+      rot.type = "button"; rot.className = "btn secondary"; rot.textContent = "\u21bb Drehen";
+      if (kind === "image") {
+        rot.title = "Bild um 90 Grad drehen";
+        rot.addEventListener("click", () => rotatePage(i));
+      } else {
+        rot.disabled = true; rot.title = "Nur Bilder koennen gedreht werden";
+      }
+      card.append(lab, rot);
+      row.appendChild(card);
+    });
+  }
+
+  async function rotatePage(i) {
+    const f = pNotarFiles[i];
+    if (!f || !f.type || !f.type.startsWith("image/")) return;
+    const bmp = await createImageBitmap(f);
+    const c = document.createElement("canvas");
+    c.width = bmp.height; c.height = bmp.width;
+    const ctx = c.getContext("2d");
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+    const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.92));
+    pNotarFiles[i] = new File([blob], (f.name || "seite.jpg").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+    renderNotarPages();
+  }
+
+  $("p-notar-analyze").addEventListener("click", async () => {
+    if (!pNotarFiles.length) { alert("Bitte zuerst den Notarvertrag einwerfen (Bilder oder PDF)."); return; }
+    const btn = $("p-notar-analyze");
+    btn.disabled = true; btn.textContent = "KI liest den Notarvertrag ... (einen Moment)";
+    try {
+      const fd = new FormData();
+      pNotarFiles.forEach(f => fd.append("files", f));
+      const r = await api("/api/properties/analyze-notar", { method: "POST", body: fd });
+      pNotarInboxName = r.inbox_name;
+      const v = r.vorschlag || {};
+      $("p-address").value = v.strasse || "";
+      $("p-plz").value = v.plz || "";
+      $("p-city").value = v.ort || "";
+      $("p-purchase_date").value = v.uebergabe || "";
+      $("p-purchase_price").value = v.kaufpreis != null
+        ? Number(v.kaufpreis).toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : "";
+      $("p-notar-control").classList.add("hidden");
+      $("p-fields").classList.remove("hidden");
+      $("p-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      const fehlend = ["strasse", "plz", "ort", "uebergabe", "kaufpreis"].filter(k => !v[k]).length;
+      setMsg(fehlend
+        ? "KI hat den Notarvertrag ausgelesen. Nicht erkannte Felder bitte von Hand nachtragen (" + fehlend + " leer)."
+        : "KI hat den Notarvertrag ausgelesen \u2013 bitte kurz gegenpruefen und speichern.");
+    } catch (e) {
+      alert("Fehler beim Auswerten: " + e.message);
+      btn.disabled = false; btn.textContent = "\u2714 Passt \u2013 auswerten";
+      return;
+    }
+    btn.disabled = false; btn.textContent = "\u2714 Passt \u2013 auswerten";
+  });
+
+  $("p-notar-cancel").addEventListener("click", () => {
+    pNotarFiles = []; pNotarInboxName = null;
+    $("p-notarvertrag").value = "";
+    $("p-notar-pages").innerHTML = "";
+    $("p-notar-control").classList.add("hidden");
+    $("p-fields").classList.add("hidden");
+  });
+
   $("form-property").addEventListener("submit", async e => {
     e.preventDefault();
     try {
-      const nv = $("p-notarvertrag").files[0];
-      if (!nv) { alert("Notarvertrag ist ein Pflichtfeld. Bitte die Datei ausw\u00e4hlen."); return; }
+      if (!pNotarInboxName) { alert("Bitte zuerst den Notarvertrag einwerfen und auswerten."); return; }
       const fd = new FormData();
       fd.append("code", $("p-code").value);
       fd.append("address", $("p-address").value || "");
@@ -337,23 +455,34 @@ document.addEventListener("DOMContentLoaded", () => {
       fd.append("city", $("p-city").value || "");
       fd.append("purchase_date", $("p-purchase_date").value || "");
       fd.append("purchase_price", $("p-purchase_price").value || "");
-      fd.append("notarvertrag", nv);
+      fd.append("notar_datei", pNotarInboxName);
       [...$("p-sonstige").files].forEach(f => fd.append("sonstige", f));
       await api("/api/properties", { method: "POST", body: fd });
       $("form-property").classList.add("hidden");
       $("form-property").reset();
+      pNotarFiles = []; pNotarInboxName = null;
+      $("p-notar-control").classList.add("hidden");
+      $("p-fields").classList.add("hidden");
       await loadObjects();
     } catch (err) { alert("Fehler: " + err.message); }
   });
 
-  $("btn-show-prop-form").addEventListener("click", () => {
-    $("form-property").classList.toggle("hidden");
-    if (!$("form-property").classList.contains("hidden") && cachedProperties.length) {
-      const last = cachedProperties[cachedProperties.length - 1].code;
-      const n = parseInt(last.replace(/\D/g, ""), 10) + 1;
-      $("p-code").value = "IM" + String(n).padStart(2, "0");
+  // Ollama-Statuskaestchen unten rechts (nur Immobilienbestand-Seite)
+  async function refreshPropAiStatus() {
+    const el = $("prop-ai-status");
+    if (!el) return;
+    el.textContent = "Pr\u00fcfe KI-Status ...";
+    try {
+      const st = await api("/api/ai/status");
+      const v = "App v" + (st.app_version || "1.6.4") + (st.ollama_version ? " \u00b7 Ollama v" + st.ollama_version : "");
+      const laeuft = st.ollama_running && st.model_available;
+      setAiStatus(el, laeuft, laeuft ? "KI OLLAMA" : "OLLAMA-Problem",
+        laeuft ? v : v + (st.ollama_running ? " \u2013 Modell fehlt (Konsole: ollama pull llama3.2:3b)" : " \u2013 Ollama l\u00e4uft nicht (Startmen\u00fc \u2192 Ollama)"));
+    } catch (e) {
+      setAiStatus(el, false, "OLLAMA-Problem", "Status konnte nicht gepr\u00fcft werden: " + e.message);
     }
-  });
+  }
+
 
   // ---------------------------------------------------------------- Mieter
   async function loadTenants() {

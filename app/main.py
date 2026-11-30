@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.6.5"
+APP_VERSION = "1.7.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -155,8 +155,9 @@ def ocr_engine():
                 raise HTTPException(
                     503,
                     "Die Bilderkennung (OCR) fehlt. Bitte die Software schliessen und "
-                    "start.bat erneut ausfuehren - sie installiert alles automatisch. "
-                    "Falls das fehlschlaegt: Screenshot des schwarzen Fensters an den Chat senden.",
+                    "Immobilien-Manager.bat erneut ausfuehren - sie installiert alles automatisch "
+                    "(inklusive onnxruntime). Falls das fehlschlaegt: Screenshot des schwarzen "
+                    "Fensters an den Chat senden.",
                 )
         _OCR_ENGINE = RapidOCR()
     return _OCR_ENGINE
@@ -388,6 +389,33 @@ def _process_target(target: Path, n_files: int) -> dict:
             }
         finally:
             conn.close()
+
+    BILD_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff")
+    if target.suffix.lower() in BILD_SUFFIXES:
+        # Grundtugend: Fotos werden IMMER akzeptiert. Scheitert die Texterkennung,
+        # bleibt der Entwurf ohne Vorschlag und Dominik fuellt von Hand nach.
+        try:
+            text = extract_text(target)
+        except Exception:
+            text = ""
+        if not text:
+            conn = get_connection()
+            try:
+                cur = conn.execute(
+                    "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status) "
+                    "VALUES ('02', 'Foto', ?, ?, '', 'draft')",
+                    (target.stem, str(target)),
+                )
+                conn.commit()
+                return {
+                    "id": cur.lastrowid, "folder": "02", "doc_type": "Foto",
+                    "title": target.stem, "creditor": None, "amount": None, "doc_date": None,
+                    "folder_label": FOLDER_CODES["02"], "preview": "(Foto \u2013 kein Text erkannt, bitte von Hand pruefen)",
+                    "file_path": str(target), "combined": False, "attachments": 0,
+                    "suggested_filename": sanitize_filename(target.stem),
+                }
+            finally:
+                conn.close()
 
     try:
         text = extract_text(target)
@@ -1367,6 +1395,100 @@ def save_settings(body: SettingsIn):
     }
 
 
+# ---------------------------------------------------------------- Notarvertrag-Auswertung (Neue Immobilie)
+@app.post("/api/properties/analyze-notar")
+async def analyze_notar(files: list[UploadFile] = File(...)):
+    """Notarvertrag zur Kontrolle zusammenheften (Bilder->PDF) und lokal auslesen.
+    Liefert den zusammenghefteten Dateinamen (in der Inbox) + KI-Vorschlag fuer
+    Strasse, PLZ, Ort, Uebergabe und Kaufpreis. Nicht Erkennbares bleibt leer."""
+    if not ollama_running():
+        raise HTTPException(503, "Ollama laeuft nicht. Bitte Ollama starten (Startmenue -> Ollama).")
+    if not files:
+        raise HTTPException(422, "Keine Datei uebergeben.")
+
+    saved = []
+    for f in files:
+        suffix = Path(f.filename or "seite").suffix.lower() or ".pdf"
+        tmp = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + f"-notar-part{len(saved)}" + suffix)
+        tmp.write_bytes(await f.read())
+        saved.append(tmp)
+
+    combined = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-Notarvertrag.pdf")
+    try:
+        combine_to_pdf(saved, combined)
+    finally:
+        for t in saved:
+            t.unlink(missing_ok=True)
+
+    try:
+        text = extract_text(combined)
+    except Exception:
+        text = ""
+    if not text.strip():
+        # Nicht lesbar: Felder leer lassen (Dominik fuellt von Hand nach) - nicht abbrechen
+        return {
+            "inbox_name": combined.name,
+            "vorschlag": {"strasse": "", "plz": "", "ort": "", "uebergabe": "", "kaufpreis": None},
+            "hinweis": "Der Notarvertrag konnte nicht gelesen werden. Bitte die Felder von Hand ausfuellen.",
+        }
+
+    prompt = (
+        "Du liest einen deutschen Notarvertrag (Kaufvertrag fuer eine Immobilie). "
+        "Antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text):\n"
+        '{"strasse": "Strasse und Hausnummer oder leer", "plz": "5-stellige Postleitzahl oder leer", '
+        '"ort": "Ort oder leer", "uebergabe": "JJJJ-MM-TT oder leer", "kaufpreis": Zahl in Euro oder null}\n'
+        "Nur Werte, die wirklich im Text stehen. NICHT raten; nicht Erkennbares leer lassen."
+    )
+    full_prompt = prompt + "\n\nVertragstext:\n" + text[:6000]
+
+    proposal = None
+    last_error = None
+    for model in OLLAMA_MODELS:
+        try:
+            resp = httpx.post(
+                OLLAMA_URL + "/api/generate",
+                json={"model": model, "prompt": full_prompt, "stream": False,
+                      "options": {"temperature": 0}},
+                timeout=httpx.Timeout(600.0, connect=10.0),
+            )
+            resp.raise_for_status()
+            # Notarvertrag-JSON direkt lesen (parse_ai_json ist nur fuer Beleg-Vorschlaege)
+            _m = re.search(r"\{.*\}", resp.json()["response"], re.DOTALL)
+            proposal = json.loads(_m.group(0)) if _m else None
+            if proposal is not None:
+                break
+        except httpx.HTTPStatusError as exc:
+            last_error = exc
+            continue
+        except (ValueError, json.JSONDecodeError) as exc:
+            last_error = exc
+            continue
+    if proposal is None:
+        raise HTTPException(
+            502, f"Die KI konnte den Notarvertrag nicht auswerten ({last_error}). "
+                 "Du kannst die Felder auch von Hand ausfuellen.")
+
+    kaufpreis = proposal.get("kaufpreis")
+    if kaufpreis is not None:
+        try:
+            if isinstance(kaufpreis, str):
+                kaufpreis = float(kaufpreis.replace(".", "").replace(",", "."))
+            kaufpreis = round(float(kaufpreis), 2)
+        except (ValueError, TypeError):
+            kaufpreis = None
+
+    return {
+        "inbox_name": combined.name,
+        "vorschlag": {
+            "strasse": (proposal.get("strasse") or "").strip(),
+            "plz": (proposal.get("plz") or "").strip(),
+            "ort": (proposal.get("ort") or "").strip(),
+            "uebergabe": (proposal.get("uebergabe") or "").strip(),
+            "kaufpreis": kaufpreis,
+        },
+    }
+
+
 # ---------------------------------------------------------------- Reset (nur Bearbeitungsmodus)
 class AdminReset(BaseModel):
     confirm: str
@@ -1533,7 +1655,7 @@ async def create_property(
     city: str = Form(""),
     purchase_date: str = Form(""),
     purchase_price: str = Form(""),
-    notarvertrag: UploadFile | None = File(None),
+    notar_datei: str = Form(...),
     sonstige: list[UploadFile] = File([]),
 ):
     """Neue Immobilie anlegen. Notarvertrag ist Pflichtfeld und wird sofort
@@ -1552,8 +1674,9 @@ async def create_property(
             raise HTTPException(
                 400, f"Kaufpreis nicht lesbar: '{raw}'. Bitte z. B. 100.000,50 eingeben.")
 
-    if notarvertrag is None or not notarvertrag.filename:
-        raise HTTPException(400, "Notarvertrag ist ein Pflichtfeld. Bitte die Datei auswählen.")
+    notar_src = INBOX_DIR / Path(notar_datei).name
+    if not notar_datei or not notar_src.exists():
+        raise HTTPException(400, "Notarvertrag ist ein Pflichtfeld. Bitte zuerst einwerfen und auswerten.")
 
     address = address.strip()
     plz = plz.strip()
@@ -1597,7 +1720,20 @@ async def create_property(
             conn.close()
 
     try:
-        await _ablegen(notarvertrag, "Notarvertrag")
+        # Notarvertrag aus der Inbox in Ordner 01 (Urkunden) verschieben + Schema-Name
+        suffix = notar_src.suffix or ".pdf"
+        ziel = unique_path(urkunden / (sanitize_filename(f"{datum}_Notarvertrag_{code}") + suffix))
+        shutil.move(str(notar_src), str(ziel))
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status, property_id) "
+                "VALUES ('01', 'Notarvertrag', ?, ?, '', 'approved', ?)",
+                (f"Notarvertrag {code} – {name}", str(ziel), property_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
         for f in sonstige:
             if f and f.filename:
                 await _ablegen(f, "Sonstige Unterlage")
