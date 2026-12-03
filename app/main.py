@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.10.0"
+APP_VERSION = "1.10.1"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
