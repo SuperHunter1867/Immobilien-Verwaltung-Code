@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.9.0"
+APP_VERSION = "1.9.1"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -1464,7 +1464,9 @@ async def analyze_notar(
         "'ist_notarvertrag': true, wenn das Dokument ein notarieller Kaufvertrag (Grundstuecks-/\n"
         "Immobilienkauf) ist, sonst false. Pruefe dazu, ob typische Formulierungen vorkommen\n"
         "(Kaufvertrag, notarielle Urkunde, Auflassung, Grundstueck, Kaufpreis, Verkaeufer/Kaeufer).\n"
-        "Nur Werte, die wirklich im Text stehen. NICHT raten; nicht Erkennbares leer lassen."
+        "Nur Werte, die wirklich im Text stehen. NICHT raten; nicht Erkennbares leer lassen.\n"
+        "WICHTIG: Wenn du dir bei einem Wert nicht sicher bist, lass das Feld LEER. Niemals etwas erfinden\n"
+        "oder raten \u2013 ein leeres Feld ist besser als ein falsches."
     )
     full_prompt = prompt + "\n\nVertragstext:\n" + text[:6000]
 
@@ -1498,6 +1500,12 @@ async def analyze_notar(
                  "Bitte pr\u00fcfe, ob du die richtigen Dateien (alle Seiten des Kaufvertrags) eingeworfen hast. "
                  f"Die zusammengef\u00fcgte Datei liegt zur Pr\u00fcfung im Posteingang-Ordner: {combined.name}")
 
+    unsicher = {"", "unbekannt", "unbekannt.", "n/a", "-", "--", "?", "keine", "keine angabe",
+                "nicht erkennbar", "null", "none", "kein wert"}
+    def _sauber(w):
+        w = (w or "").strip()
+        return "" if w.lower() in unsicher else w
+
     vorschlag = {"strasse": "", "plz": "", "ort": "", "uebergabe": ""}
     hinweis = None
     if proposal is None:
@@ -1506,10 +1514,10 @@ async def analyze_notar(
                    + ". Der Vertrag wurde zusammengefuegt und abgelegt \u2013 die Felder bitte von Hand ausfuellen.")
     else:
         vorschlag = {
-            "strasse": (proposal.get("strasse") or "").strip(),
-            "plz": (proposal.get("plz") or "").strip(),
-            "ort": (proposal.get("ort") or "").strip(),
-            "uebergabe": (proposal.get("uebergabe") or "").strip(),
+            "strasse": _sauber(proposal.get("strasse")),
+            "plz": _sauber(proposal.get("plz")),
+            "ort": _sauber(proposal.get("ort")),
+            "uebergabe": _sauber(proposal.get("uebergabe")),
         }
         ist_nv = proposal.get("ist_notarvertrag")
 
@@ -1842,8 +1850,8 @@ def list_properties():
     try:
         out = []
         for r in conn.execute(
-            "SELECT id, code, name, address, plz, city, purchase_date, purchase_price, finanzierung "
-            "FROM properties ORDER BY code"
+            "SELECT id, code, name, address, plz, city, purchase_date, purchase_price, finanzierung, "
+            "flur, flurstueck FROM properties ORDER BY code"
         ).fetchall():
             d = dict(r)
             notar = conn.execute(
@@ -1873,6 +1881,8 @@ async def create_property(
     city: str = Form(""),
     purchase_date: str = Form(""),
     finanzierung: str = Form(""),
+    flur: str = Form(""),
+    flurstueck: str = Form(""),
     grundstueck_flaeche: str = Form(""),
     wohnflaeche: str = Form(""),
     zimmer: str = Form(""),
@@ -1920,9 +1930,10 @@ async def create_property(
 
         cur = conn.execute(
             "INSERT INTO properties (code, name, address, plz, city, purchase_date, finanzierung, "
-            "grundstueck_flaeche, wohnflaeche, zimmer, garagenstellplaetze) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "flur, flurstueck, grundstueck_flaeche, wohnflaeche, zimmer, garagenstellplaetze) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (code, name, address or None, plz or None, city or None, purchase_date or None, fin,
+             flur.strip() or None, flurstueck.strip() or None,
              _zahl(grundstueck_flaeche), _zahl(wohnflaeche), _zahl(zimmer, True), _zahl(garagenstellplaetze, True)),
         )
         property_id = cur.lastrowid

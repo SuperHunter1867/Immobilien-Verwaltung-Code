@@ -363,6 +363,8 @@ def init_db() -> None:
     _ensure_columns(conn, "properties", [
         ("plz", "TEXT"),
         ("finanzierung", "TEXT"),
+        ("flur", "TEXT"),
+        ("flurstueck", "TEXT"),
         ("grundstueck_flaeche", "REAL"),
         ("wohnflaeche", "REAL"),
         ("zimmer", "INTEGER"),

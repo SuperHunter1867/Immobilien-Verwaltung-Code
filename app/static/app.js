@@ -531,6 +531,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function closePropForm() {
     $("form-property").classList.add("hidden");
     $("btn-prop-abbruch").classList.add("hidden");
+    $("btn-show-prop-form").classList.remove("hidden");
     // Formular-Zustand zuruecksetzen
     pNotarFiles = []; pNotarDocId = null; pNotarNameTouched = false;
     pSonsFiles = []; pSonsNameTouched = false; sonstigeDocIds = []; pFinanzierung = "";
@@ -564,8 +565,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("btn-show-prop-form").addEventListener("click", () => {
     $("form-property").classList.toggle("hidden");
-    $("btn-prop-abbruch").classList.toggle("hidden", $("form-property").classList.contains("hidden"));
-    if ($("form-property").classList.contains("hidden")) return;
+    const offen = !$("form-property").classList.contains("hidden");
+    // Button-Tausch an gleicher Stelle: offen -> "Erfassung abbrechen", zu -> "+ Neue Immobilie"
+    $("btn-show-prop-form").classList.toggle("hidden", offen);
+    $("btn-prop-abbruch").classList.toggle("hidden", !offen);
+    if (!offen) return;
     // Code automatisch: IM01 bei leerer Liste, sonst fortlaufend IM02, IM03 ...
     let n = 1;
     if (cachedProperties.length) {
@@ -690,6 +694,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("p-flaechen-save").addEventListener("click", () => {
+    const gs = parseFloat(($("f-grundstueck").value || "").replace(",", "."));
+    const wf = parseFloat(($("f-wohnflaeche").value || "").replace(",", "."));
+    if (!isNaN(gs) && !isNaN(wf) && wf >= gs) {
+      alert("Die Grundstücksfläche muss größer sein als die Wohnfläche. Bitte prüfen.");
+      return;
+    }
     $("p-flaechen").classList.add("hidden");
     $("p-sonstige").classList.remove("hidden");
     $("p-sonstige").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -786,6 +796,8 @@ document.addEventListener("DOMContentLoaded", () => {
       fd.append("city", $("p-city").value || "");
       fd.append("purchase_date", $("p-purchase_date").value || "");
       fd.append("finanzierung", pFinanzierung || "");
+      fd.append("flur", $("p-flur").value || "");
+      fd.append("flurstueck", $("p-flurstueck").value || "");
       fd.append("grundstueck_flaeche", $("f-grundstueck").value || "");
       fd.append("wohnflaeche", $("f-wohnflaeche").value || "");
       fd.append("zimmer", $("f-zimmer").value || "");
@@ -803,6 +815,7 @@ document.addEventListener("DOMContentLoaded", () => {
       $("form-property").classList.add("hidden");
       $("form-property").reset();
       $("btn-prop-abbruch").classList.add("hidden");
+      $("btn-show-prop-form").classList.remove("hidden");
       pFinanzierung = ""; setFinanzierung("");
       pNotarFiles = []; pNotarDocId = null; pNotarNameTouched = false;
       pSonsFiles = []; pSonsNameTouched = false; sonstigeDocIds = [];
@@ -1491,19 +1504,32 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!rooms.length) {
       td.innerHTML = "<span class='muted'>Keine Flächen erfasst.</span>";
     } else {
+      // Kopfzeile: Angaben der Immobilie (Flur/Flurstueck + Hauptflaechen)
+      const kopf = document.createElement("p");
+      kopf.className = "muted small";
+      kopf.style.margin = "0 0 8px";
+      kopf.textContent = [
+        prop.flur ? "Flur " + prop.flur : null,
+        prop.flurstueck ? "Flurstück " + prop.flurstueck : null,
+        prop.grundstueck_flaeche != null ? "Grundstücksfläche " + num(prop.grundstueck_flaeche, 2) + " m²" : null,
+        prop.wohnflaeche != null ? "Wohnfläche " + num(prop.wohnflaeche, 2) + " m²" : null,
+        prop.zimmer != null ? prop.zimmer + " Zimmer" : null,
+        prop.garagenstellplaetze != null ? prop.garagenstellplaetze + " Garagenstellplätze" : null,
+      ].filter(Boolean).join(" · ") || "Keine weiteren Angaben erfasst.";
       const inner = document.createElement("table");
       inner.className = "inner-table";
-      inner.innerHTML = "<thead><tr><th>Liegenschaft</th><th>Flur</th><th>Flurstück</th><th>Raum / Fläche</th><th>m²</th><th>Anrechnung</th><th>anrechenbar</th></tr></thead><tbody></tbody>";
+      inner.innerHTML = "<thead><tr><th>Flur</th><th>Flurstück</th><th>Raum / Fläche</th><th>m²</th><th>Anrechnung</th><th>anrechenbar</th></tr></thead><tbody></tbody>";
       const tb = inner.querySelector("tbody");
       rooms.forEach(r => {
         const row = document.createElement("tr");
-        [r.liegenschaft || "–", r.flur || "–", r.flurstueck || "–", r.raum,
+        [r.flur || "–", r.flurstueck || "–", r.raum,
          r.flaeche == null ? "–" : num(r.flaeche, 2), num(r.anrechnung, 2),
          r.flaeche == null ? "–" : num(r.flaeche * (r.anrechnung ?? 1), 2)].forEach(v => {
           const c = document.createElement("td"); c.textContent = v; row.appendChild(c);
         });
         tb.appendChild(row);
       });
+      td.prepend(kopf);
       const sumW = rooms.reduce((a, r) => a + (r.flaeche || 0) * (r.anrechnung ?? 1), 0);
       const sumT = rooms.reduce((a, r) => a + (r.flaeche || 0), 0);
       const foot = document.createElement("p");
@@ -1860,6 +1886,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ---------------------------------------------------------------- Landkarte (komplett lokal, offline)
   function deProj() {
+    // Projektion + Normierung kommen aus den Kartendaten (Breite 1000, Norden oben)
+    const PR = window.DE_KARTE.proj;
     const PHI1 = 48 * Math.PI / 180, PHI2 = 54 * Math.PI / 180, LAM0 = 10.5 * Math.PI / 180;
     const nn = Math.log(Math.cos(PHI1) / Math.cos(PHI2)) /
       Math.log(Math.tan(Math.PI / 4 + PHI2 / 2) / Math.tan(Math.PI / 4 + PHI1 / 2));
@@ -1868,7 +1896,9 @@ document.addEventListener("DOMContentLoaded", () => {
     return (lon, lat) => {
       const lam = lon * Math.PI / 180, phi = lat * Math.PI / 180;
       const rho = FF / Math.pow(Math.tan(Math.PI / 4 + phi / 2), nn);
-      return [rho * Math.sin(nn * (lam - LAM0)), RHO0 - rho * Math.cos(nn * (lam - LAM0))];
+      const rx = rho * Math.sin(nn * (lam - LAM0));
+      const ry = RHO0 - rho * Math.cos(nn * (lam - LAM0));
+      return [(rx - PR.minX) * PR.s, (PR.maxY - ry) * PR.s];
     };
   }
 
@@ -1884,19 +1914,8 @@ document.addEventListener("DOMContentLoaded", () => {
     stage.innerHTML = "";
     if (!window.DE_KARTE) { stage.textContent = "Kartendaten fehlen (karte_daten.js)."; return; }
     const P = deProj();
-
-    // Blickgrenzen aus allen Bundeslaender-Koordinaten
-    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-    DE_KARTE.laender.forEach(l => {
-      const ms = l.path.match(/-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?/g) || [];
-      ms.forEach(s => {
-        const [x, y] = s.split(",").map(Number);
-        if (x < minX) minX = x; if (x > maxX) maxX = x;
-        if (y < minY) minY = y; if (y > maxY) maxY = y;
-      });
-    });
-    const pad = 18;
-    const vb = [minX - pad, minY - pad, (maxX - minX) + 2 * pad, (maxY - minY) + 2 * pad];
+    const pad = 20;
+    const vb = [-pad, -pad, DE_KARTE.breite + 2 * pad, DE_KARTE.hoehe + 2 * pad];
 
     const svg = svgEl("svg", { viewBox: vb.join(" "), role: "img" });
     svg.classList.add("de-map");
