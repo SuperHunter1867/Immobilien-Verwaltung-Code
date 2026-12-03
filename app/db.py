@@ -371,6 +371,14 @@ def init_db() -> None:
         ("garagenstellplaetze", "INTEGER"),
     ])
     _ensure_columns(conn, "documents", [
+        ("tenant_id", "INTEGER"),
+    ])
+    _ensure_columns(conn, "tenants", [
+        ("code", "TEXT"),
+        ("name2", "TEXT"),
+        ("mietvertrag_doc_id", "INTEGER"),
+    ])
+    _ensure_columns(conn, "documents", [
         ("amount", "REAL"),
         ("doc_date", "TEXT"),
         ("creditor", "TEXT"),

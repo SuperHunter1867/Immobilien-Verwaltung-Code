@@ -296,7 +296,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return d;
       },
       r => leasedByProp[r.id] ? badge("vermietet", "green") : badge("Leerstand", "red"),
-      r => r.purchase_date || "\u2013",
+      r => r.purchase_date ? fmtDatum(r.purchase_date) : "\u2013",
       r => {
         if (!r.finanzierung) {
           const span = document.createElement("span");
@@ -395,6 +395,12 @@ document.addEventListener("DOMContentLoaded", () => {
   function todayStr() {
     const d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function fmtDatum(iso) {
+    if (!iso) return "";
+    const m = String(iso).match(/^\d{4}-\d{2}-\d{2}/);
+    return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
   }
 
   function todayDe() {
@@ -546,7 +552,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-step1").classList.remove("hidden");
     $("p-fields").classList.add("hidden");
     $("p-flaechen").classList.add("hidden");
-    ["f-grundstueck","f-wohnflaeche","f-zimmer","f-kueche","f-bad","f-wohnraum","f-windfang","f-terrasse","f-garagen"].forEach(id => { $(id).value = ""; });
+    ["f-flur1","f-flur2","f-grundstueck","f-wohnflaeche","f-zimmer","f-kueche","f-bad","f-wohnraum","f-windfang","f-terrasse","f-garagen"].forEach(id => { $(id).value = ""; });
     $("p-sonstige").classList.add("hidden");
     $("p-sonstige-drop").classList.remove("hidden");
     $("p-sonstige-control").classList.add("hidden");
@@ -590,7 +596,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-step1").classList.remove("hidden");
     $("p-fields").classList.add("hidden");
     $("p-flaechen").classList.add("hidden");
-    ["f-grundstueck","f-wohnflaeche","f-zimmer","f-kueche","f-bad","f-wohnraum","f-windfang","f-terrasse","f-garagen"].forEach(id => { $(id).value = ""; });
+    ["f-flur1","f-flur2","f-grundstueck","f-wohnflaeche","f-zimmer","f-kueche","f-bad","f-wohnraum","f-windfang","f-terrasse","f-garagen"].forEach(id => { $(id).value = ""; });
     $("p-sonstige").classList.add("hidden");
     $("p-sonstige-drop").classList.remove("hidden");
     $("p-sonstige-control").classList.add("hidden");
@@ -694,6 +700,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("p-flaechen-save").addEventListener("click", () => {
+    if (!$("f-flur1").value.trim()) {
+      alert("Bitte mindestens das erste Flur / Flurst\u00fcck angeben (Pflichtangabe).");
+      return;
+    }
     const gs = parseFloat(($("f-grundstueck").value || "").replace(",", "."));
     const wf = parseFloat(($("f-wohnflaeche").value || "").replace(",", "."));
     if (!isNaN(gs) && !isNaN(wf) && wf >= gs) {
@@ -796,8 +806,8 @@ document.addEventListener("DOMContentLoaded", () => {
       fd.append("city", $("p-city").value || "");
       fd.append("purchase_date", $("p-purchase_date").value || "");
       fd.append("finanzierung", pFinanzierung || "");
-      fd.append("flur", $("p-flur").value || "");
-      fd.append("flurstueck", $("p-flurstueck").value || "");
+      fd.append("flur", $("f-flur1").value || "");
+      fd.append("flurstueck", $("f-flur2").value || "");
       fd.append("grundstueck_flaeche", $("f-grundstueck").value || "");
       fd.append("wohnflaeche", $("f-wohnflaeche").value || "");
       fd.append("zimmer", $("f-zimmer").value || "");
@@ -853,74 +863,344 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---------------------------------------------------------------- Mieter
   async function loadTenants() {
     const rows = await api("/api/tenants");
-    const leases = await api("/api/leases");
-    const byTenant = {};
-    leases.forEach(l => { (byTenant[l.tenant_id] = byTenant[l.tenant_id] || []).push(l); });
+    cachedTenants = rows;
     fill("tbl-tenants", rows, [
       r => {
-        const codes = (byTenant[r.id] || []).map(l => l.code);
-        if (!codes.length) return "–";
-        const wrap = document.createElement("span");
-        codes.forEach(c => {
-          const b = document.createElement("span");
-          b.className = "code-badge";
-          b.textContent = c;
-          wrap.appendChild(b);
-        });
-        return wrap;
+        if (!r.code) return "\u2013";
+        const b = document.createElement("span");
+        b.className = "code-badge";
+        b.textContent = r.code;
+        return b;
       },
-      r => { const span = document.createElement("span"); span.className = "link-like"; span.textContent = r.name; return span; },
-      r => r.email || "–", r => r.phone || "–"
-    ]);
-    const tbody = document.querySelector("#tbl-tenants tbody");
-    rows.forEach((r, i) => {
-      const tr = tbody.children[i];
-      if (!tr) return;
-      const nameCell = tr.children[0]?.firstChild;
-      if (nameCell) {
-        nameCell.classList.add("link-like");
-        nameCell.style.cursor = "pointer";
-        nameCell.title = "Persönliches Dashboard anzeigen";
-        nameCell.addEventListener("click", () => openTenantDetail(r.id));
+      r => {
+        const d = document.createElement("div");
+        const l1 = document.createElement("div");
+        l1.textContent = r.name || "\u2013";
+        d.appendChild(l1);
+        if (r.name2) {
+          const l2 = document.createElement("div");
+          l2.className = "muted small";
+          l2.textContent = r.name2;
+          d.appendChild(l2);
+        }
+        return d;
+      },
+      r => {
+        if (r.mietvertrag_doc_id) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "btn secondary"; b.style.padding = "4px 10px";
+          b.textContent = "\u{1F4DC} \u00d6ffnen";
+          b.title = r.mietvertrag_title || "";
+          b.addEventListener("click", async ev => {
+            ev.stopPropagation();
+            try { await api("/api/documents/" + r.mietvertrag_doc_id + "/open", { method: "POST" }); }
+            catch (e) { alert("Fehler: " + e.message); }
+          });
+          return b;
+        }
+        const span = document.createElement("span");
+        span.className = "muted small";
+        span.textContent = "\u2013";
+        return span;
+      },
+      r => {
+        if (r.sonstige && r.sonstige.length) {
+          const wrap = document.createElement("div");
+          wrap.className = "doc-hover";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn secondary"; btn.style.padding = "4px 10px";
+          btn.textContent = "\u{1F4C4} " + r.sonstige.length;
+          btn.title = r.sonstige.map(s => s.title).join("\n");
+          const menu = document.createElement("div");
+          menu.className = "doc-hover-menu";
+          r.sonstige.forEach(s => {
+            const it = document.createElement("button");
+            it.type = "button"; it.className = "doc-hover-item";
+            it.textContent = s.title;
+            it.title = s.title;
+            it.addEventListener("click", async ev => {
+              ev.stopPropagation();
+              try { await api("/api/documents/" + s.id + "/open", { method: "POST" }); }
+              catch (e) { alert("Fehler: " + e.message); }
+            });
+            menu.appendChild(it);
+          });
+          let hideTimer = null;
+          const openMenu = () => {
+            clearTimeout(hideTimer);
+            menu.classList.add("open");
+            const rc = btn.getBoundingClientRect();
+            menu.style.top = (rc.bottom + 4) + "px";
+            menu.style.left = Math.min(rc.left, window.innerWidth - menu.offsetWidth - 12) + "px";
+          };
+          const closeMenu = () => { hideTimer = setTimeout(() => menu.classList.remove("open"), 250); };
+          wrap.addEventListener("mouseenter", openMenu);
+          wrap.addEventListener("mouseleave", closeMenu);
+          menu.addEventListener("mouseenter", openMenu);
+          menu.addEventListener("mouseleave", closeMenu);
+          btn.addEventListener("click", ev => {
+            ev.stopPropagation();
+            menu.classList.contains("open") ? menu.classList.remove("open") : openMenu();
+          });
+          document.body.appendChild(menu);
+          return wrap;
+        }
+        const span = document.createElement("span");
+        span.className = "muted small";
+        span.textContent = "\u2013";
+        return span;
       }
+    ]);
+  }
+
+  // ===== Mieterbestand: Stufen-Flow (Code + Mietvertrag -> Stammdaten -> Flaechen -> Sonstige -> anlegen) =====
+  let cachedTenants = [];
+  let mvFiles = [];
+  let mvDocId = null;
+  let mvNameTouched = false;
+  let mvSonsFiles = [];
+  let mvSonsNameTouched = false;
+  let mvSonstigeDocIds = [];
+
+  const mvRedraw = () => renderDocPages(mvFiles, $("mv-pages"), mvRedraw);
+
+  function onMvFiles(files) {
+    mvFiles = files;
+    mvNameTouched = false;
+    $("mv-name").value = ($("mv-code").value || "MV00") + "_Mietvertrag_" + todayDe();
+    mvRedraw();
+    $("mv-control").classList.toggle("hidden", !files.length);
+    $("mv-done").classList.add("hidden");
+    $("mv-fields").classList.add("hidden");
+  }
+  wireDrop($("mv-drop"), $("mv-vertrag"), onMvFiles);
+  $("mv-name").addEventListener("input", () => { mvNameTouched = true; });
+
+  $("mv-analyze").addEventListener("click", async () => {
+    if (!mvFiles.length) { alert("Bitte zuerst den Mietvertrag einwerfen (Bilder oder PDF)."); return; }
+    const btn = $("mv-analyze");
+    btn.disabled = true; btn.textContent = "Zusammenf\u00fcgen, Ablegen und Auswerten ... (einen Moment)";
+    try {
+      const fd = new FormData();
+      mvFiles.forEach(f => fd.append("files", f));
+      fd.append("code", $("mv-code").value);
+      fd.append("dateiname", $("mv-name").value.trim());
+      fd.append("dateiname_bearbeitet", mvNameTouched ? "1" : "0");
+      const r = await api("/api/tenants/analyze-mietvertrag", { method: "POST", body: fd });
+      mvDocId = r.doc_id;
+      if (!mvNameTouched) $("mv-name").value = r.ablage_name || $("mv-name").value;
+      $("mv-drop").classList.add("hidden");
+      $("mv-control").classList.add("hidden");
+      $("mv-done").classList.remove("hidden");
+      $("mv-done-info").textContent =
+        "Abgelegt unter 05 Mietverh\u00e4ltnisse - Mieterakten/" + $("mv-code").value + "/" + (r.ablage_name || "")
+        + (r.hinweis ? " \u2013 " + r.hinweis : "");
+      const v = r.vorschlag || {};
+      $("mv-mieter1").value = v.mieter1 || "";
+      $("mv-mieter2").value = v.mieter2 || "";
+      $("mv-fields").classList.remove("hidden");
+      $("mv-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      const fehlend = ["mieter1"].filter(k => !v[k]).length;
+      setMsg(fehlend
+        ? "Mietvertrag abgelegt und ausgelesen. Nicht erkannte Felder bitte von Hand nachtragen."
+        : "Mietvertrag abgelegt und ausgelesen \u2013 bitte kurz gegenpruefen und \u201eAuswahl best\u00e4tigen\u201c klicken.");
+    } catch (e) {
+      alert("Fehler beim Auswerten: " + e.message);
+    }
+    btn.disabled = false; btn.textContent = "Zusammenf\u00fcgen, Ablegen und Auswerten";
+  });
+
+  $("mv-cancel").addEventListener("click", () => {
+    mvFiles = []; mvNameTouched = false;
+    $("mv-vertrag").value = "";
+    $("mv-pages").innerHTML = "";
+    $("mv-name").value = "";
+    $("mv-control").classList.add("hidden");
+    $("mv-fields").classList.add("hidden");
+  });
+
+  $("mv-open").addEventListener("click", async () => {
+    if (!mvDocId) return;
+    try { await api("/api/documents/" + mvDocId + "/open", { method: "POST" }); }
+    catch (e) { alert("Fehler beim \u00d6ffnen: " + e.message); }
+  });
+
+  // "Auswahl bestaetigen": alles klappt zu, Flaechen-und-Raeume-Stufe oeffnet sich
+  $("form-tenant").addEventListener("submit", e => {
+    e.preventDefault();
+    if (!mvDocId) {
+      alert("Bitte zuerst den Mietvertrag zusammenf\u00fcgen, ablegen und auswerten.");
+      return;
+    }
+    $("mv-code-wrap").classList.add("hidden");
+    $("mv-vertrag-label").classList.add("hidden");
+    $("mv-drop").classList.add("hidden");
+    $("mv-done").classList.add("hidden");
+    $("mv-fields").classList.add("hidden");
+    $("mv-flaechen").classList.remove("hidden");
+    $("mv-flaechen").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setMsg("Auswahl best\u00e4tigt. Jetzt die Fl\u00e4chen und R\u00e4ume pflegen und \u201eSpeichern\u201c klicken.");
+  });
+
+  $("mv-flaechen-zurueck").addEventListener("click", () => {
+    $("mv-flaechen").classList.add("hidden");
+    $("mv-fields").classList.remove("hidden");
+    $("mv-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+
+  $("mv-flaechen-save").addEventListener("click", () => {
+    if (!$("m-flur1").value.trim()) {
+      alert("Bitte mindestens das erste Flur / Flurst\u00fcck angeben (Pflichtangabe).");
+      return;
+    }
+    const gs = parseFloat(($("m-grundstueck").value || "").replace(",", "."));
+    const wf = parseFloat(($("m-wohnflaeche").value || "").replace(",", "."));
+    if (!isNaN(gs) && !isNaN(wf) && wf >= gs) {
+      alert("Die Grundst\u00fccksfl\u00e4che muss gr\u00f6\u00dfer sein als die Wohnfl\u00e4che. Bitte pr\u00fcfen.");
+      return;
+    }
+    $("mv-flaechen").classList.add("hidden");
+    $("mv-sonstige").classList.remove("hidden");
+    $("mv-sonstige").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setMsg("Fl\u00e4chen gespeichert. Jetzt optional sonstige Unterlagen einspielen \u2013 oder \u201eMieter anlegen\u201c.");
+  });
+
+  $("mv-sonstige-zurueck").addEventListener("click", () => {
+    $("mv-sonstige").classList.add("hidden");
+    $("mv-fields").classList.remove("hidden");
+    $("mv-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+
+  const mvSonsRedraw = () => renderDocPages(mvSonsFiles, $("mv-sonstige-pages"), mvSonsRedraw);
+
+  function onMvSonsFiles(files) {
+    mvSonsFiles = files;
+    mvSonsNameTouched = false;
+    $("mv-sonstige-name").value = "";
+    $("mv-sonstige-name").placeholder = "KI liest die Unterlage ... (einen Moment)";
+    mvSonsRedraw();
+    $("mv-sonstige-drop").classList.add("hidden");
+    $("mv-sonstige-control").classList.toggle("hidden", !files.length);
+    if (!files.length) return;
+    const fd = new FormData();
+    mvSonsFiles.forEach(f => fd.append("files", f));
+    fd.append("code", $("mv-code").value);
+    api("/api/tenants/sonstige-vorschlag", { method: "POST", body: fd }).then(r => {
+      if (!mvSonsNameTouched) $("mv-sonstige-name").value = r.dateiname || (($("mv-code").value || "MV00") + "_Sonstige Unterlage_Unterlage_" + todayDe());
+      $("mv-sonstige-name").placeholder = "";
+      if (r.hinweis) setMsg(r.hinweis);
+    }).catch(e => {
+      $("mv-sonstige-name").placeholder = "";
+      setMsg("KI-Vorschlag fehlgeschlagen (" + e.message + ") \u2013 Dateiname bitte von Hand eintragen.");
     });
   }
+  wireDrop($("mv-sonstige-drop"), $("mv-sonstige-files"), onMvSonsFiles);
+  $("mv-sonstige-name").addEventListener("input", () => { mvSonsNameTouched = true; });
+
+  $("mv-sonstige-ablegen-btn").addEventListener("click", async () => {
+    if (!mvSonsFiles.length) { alert("Bitte zuerst eine Unterlage einwerfen."); return; }
+    if (!$("mv-sonstige-name").value.trim()) { alert("Bitte einen Dateinamen angeben."); return; }
+    const btn = $("mv-sonstige-ablegen-btn");
+    btn.disabled = true; btn.textContent = "Ablegen ...";
+    try {
+      const fd = new FormData();
+      mvSonsFiles.forEach(f => fd.append("files", f));
+      fd.append("code", $("mv-code").value);
+      fd.append("dateiname", $("mv-sonstige-name").value.trim());
+      const r = await api("/api/tenants/sonstige-ablegen", { method: "POST", body: fd });
+      mvSonstigeDocIds.push(r.doc_id);
+      const li = document.createElement("li");
+      li.textContent = "\u2713 abgelegt: " + r.ablage_name;
+      $("mv-sonstige-list").appendChild(li);
+      mvSonsFiles = []; mvSonsNameTouched = false;
+      $("mv-sonstige-files").value = "";
+      $("mv-sonstige-pages").innerHTML = "";
+      $("mv-sonstige-name").value = "";
+      $("mv-sonstige-control").classList.add("hidden");
+      $("mv-sonstige-drop").classList.remove("hidden");
+      setMsg("Unterlage abgelegt. Die n\u00e4chste kann eingeworfen werden \u2013 oder \u201eMieter anlegen\u201c.");
+    } catch (e) {
+      alert("Fehler beim Ablegen: " + e.message);
+    }
+    btn.disabled = false; btn.textContent = "Datei ablegen";
+  });
+
+  $("mv-sonstige-cancel").addEventListener("click", () => {
+    mvSonsFiles = []; mvSonsNameTouched = false;
+    $("mv-sonstige-files").value = "";
+    $("mv-sonstige-pages").innerHTML = "";
+    $("mv-sonstige-name").value = "";
+    $("mv-sonstige-control").classList.add("hidden");
+    $("mv-sonstige-drop").classList.remove("hidden");
+  });
+
+  function mvFlowZuruecksetzen() {
+    mvFiles = []; mvDocId = null; mvNameTouched = false;
+    mvSonsFiles = []; mvSonsNameTouched = false; mvSonstigeDocIds = [];
+    $("mv-vertrag").value = "";
+    $("mv-pages").innerHTML = "";
+    $("mv-name").value = "";
+    $("mv-control").classList.add("hidden");
+    $("mv-done").classList.add("hidden");
+    $("mv-drop").classList.remove("hidden");
+    $("mv-vertrag-label").classList.remove("hidden");
+    $("mv-code-wrap").classList.remove("hidden");
+    $("mv-fields").classList.add("hidden");
+    $("mv-flaechen").classList.add("hidden");
+    ["m-flur1","m-flur2","m-grundstueck","m-wohnflaeche","m-zimmer","m-kueche","m-bad","m-wohnraum","m-windfang","m-terrasse","m-garagen"].forEach(id => { $(id).value = ""; });
+    $("mv-sonstige").classList.add("hidden");
+    $("mv-sonstige-drop").classList.remove("hidden");
+    $("mv-sonstige-control").classList.add("hidden");
+    $("mv-sonstige-pages").innerHTML = "";
+    $("mv-sonstige-name").value = "";
+    $("mv-sonstige-list").innerHTML = "";
+    $("form-tenant").reset();
+  }
+
   $("btn-show-tenant-form").addEventListener("click", async () => {
     $("form-tenant").classList.toggle("hidden");
     if ($("form-tenant").classList.contains("hidden")) return;
-    const units = await api("/api/units");
-    const sel = $("t-unit");
-    sel.innerHTML = "";
-    const free = units.filter(u => u.status === "frei");
-    if (!free.length) { const o = document.createElement("option"); o.textContent = "Keine freien Einheiten"; sel.appendChild(o); }
-    free.forEach(u => { const o = document.createElement("option"); o.value = u.id; o.textContent = u.code + " \u00b7 " + u.label; sel.appendChild(o); });
+    mvFlowZuruecksetzen();
+    // Code automatisch: MV01 bei leerer Liste, sonst fortlaufend
+    const tenants = await api("/api/tenants");
+    let n = 1;
+    const codes = tenants.map(t => t.code).filter(Boolean).sort();
+    if (codes.length) n = parseInt(codes[codes.length - 1].replace(/\D/g, ""), 10) + 1;
+    $("mv-code").value = "MV" + String(n).padStart(2, "0");
   });
-  $("form-tenant").addEventListener("submit", async e => {
-    e.preventDefault();
+
+  // ---- Abschluss: Mieter anlegen ----
+  $("mv-sonstige-save").addEventListener("click", async () => {
+    if (mvSonsFiles.length) {
+      alert("Es liegt noch eine nicht abgelegte Unterlage bereit. Bitte zuerst \u201eDatei ablegen\u201c klicken oder \u00fcber \u201eAuswahl l\u00f6schen\u201c verwerfen.");
+      return;
+    }
+    if (!$("mv-mieter1").value.trim()) { alert("Bitte Mieter 1 (Vor- und Zuname) angeben."); return; }
     try {
-      const tenant = await api("/api/tenants", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: $("t-name").value, email: $("t-email").value || null,
-          phone: $("t-phone").value || null
-        })
-      });
-      const nc = await api("/api/next-codes?property_id=" +
-        (await api("/api/units")).find(u => u.id == $("t-unit").value).property_id);
-      await api("/api/leases", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          unit_id: parseInt($("t-unit").value, 10),
-          tenant_id: tenant.id,
-          code: nc.lease,
-          start_date: $("t-start").value || null,
-          rent_net: $("t-rent_net").value === "" ? null : parseFloat($("t-rent_net").value),
-          rent_nk: $("t-rent_nk").value === "" ? null : parseFloat($("t-rent_nk").value),
-          deposit: $("t-deposit").value === "" ? null : parseFloat($("t-deposit").value)
-        })
-      });
+      const fd = new FormData();
+      fd.append("code", $("mv-code").value);
+      fd.append("mieter1", $("mv-mieter1").value || "");
+      fd.append("mieter2", $("mv-mieter2").value || "");
+      fd.append("mietvertrag_doc_id", mvDocId || 0);
+      fd.append("sonstige_doc_ids", mvSonstigeDocIds.join(","));
+      fd.append("flur1", $("m-flur1").value || "");
+      fd.append("flur2", $("m-flur2").value || "");
+      fd.append("grundstueck_flaeche", $("m-grundstueck").value || "");
+      fd.append("wohnflaeche", $("m-wohnflaeche").value || "");
+      fd.append("zimmer", $("m-zimmer").value || "");
+      fd.append("garagenstellplaetze", $("m-garagen").value || "");
+      fd.append("raeume", JSON.stringify([
+        { raum: "K\u00fcche", flaeche: parseFloat(($("m-kueche").value || "").replace(",", ".")) },
+        { raum: "Bad", flaeche: parseFloat(($("m-bad").value || "").replace(",", ".")) },
+        { raum: "Wohnraum", flaeche: parseFloat(($("m-wohnraum").value || "").replace(",", ".")) },
+        { raum: "Windfang", flaeche: parseFloat(($("m-windfang").value || "").replace(",", ".")) },
+        { raum: "Terrasse", flaeche: parseFloat(($("m-terrasse").value || "").replace(",", ".")) },
+      ].filter(r => !isNaN(r.flaeche))));
+      await api("/api/tenants", { method: "POST", body: fd });
       $("form-tenant").classList.add("hidden");
-      $("form-tenant").reset();
+      mvFlowZuruecksetzen();
       await loadTenants();
     } catch (err) { alert("Fehler: " + err.message); }
   });
@@ -977,61 +1257,7 @@ document.addEventListener("DOMContentLoaded", () => {
       r => r.start_date || "–", r => r.end_date || "–",
       r => eur(r.rent_net), r => eur(r.rent_nk), r => statusBadge(r.status)
     ]);
-    const payments = await api("/api/payments");
-    fill("tbl-payments", payments, [
-      r => r.buchungs_id || "–", r => r.date, r => r.bereich || "Vermietung",
-      r => r.lease_code || "–", r => r.tenant_name || "–", r => r.kind || "–",
-      r => r.zahler || "–", r => r.fuer_monat || "–",
-      r => eur(r.amount), r => statusBadge(r.status)
-    ]);
   }
-
-  $("btn-show-payment-form").addEventListener("click", async () => {
-    $("form-payment").classList.toggle("hidden");
-    if ($("form-payment").classList.contains("hidden")) return;
-    const leases = await api("/api/leases");
-    const sel = $("pay-lease");
-    sel.innerHTML = "<option value=''>– keine Zuordnung (z. B. Kapitalerträge) –</option>";
-    leases.filter(l => l.status === "aktiv").forEach(l => {
-      const o = document.createElement("option");
-      o.value = l.id; o.textContent = l.code + " · " + l.tenant_name;
-      sel.appendChild(o);
-    });
-    $("pay-date").value = new Date().toISOString().slice(0, 10);
-  });
-  $("form-payment").addEventListener("submit", async e => {
-    e.preventDefault();
-    try {
-      await api("/api/payments", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lease_id: $("pay-lease").value ? parseInt($("pay-lease").value, 10) : null,
-          date: $("pay-date").value,
-          bereich: $("pay-bereich").value,
-          kind: $("pay-kind").value,
-          zahler: $("pay-zahler").value || null,
-          fuer_monat: $("pay-fuer_monat").value || null,
-          amount: parseFloat($("pay-amount").value),
-          status: $("pay-status").value,
-          note: $("pay-note").value || null,
-          force: $("pay-force").value === "1"
-        })
-      });
-      $("pay-force").value = "";
-      $("form-payment").classList.add("hidden");
-      $("form-payment").reset();
-      await loadLeases();
-    } catch (err) {
-      if (String(err.message).includes("Kaution")) {
-        if (confirm(err.message + "\n\nTrotzdem als Einnahme buchen?")) {
-          $("pay-force").value = "1";
-          $("form-payment").dispatchEvent(new Event("submit"));
-        }
-        return;
-      }
-      alert("Fehler: " + err.message);
-    }
-  });
 
   // ---------------------------------------------------------------- Aufgaben
   async function loadTasks() {
@@ -1504,37 +1730,36 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!rooms.length) {
       td.innerHTML = "<span class='muted'>Keine Flächen erfasst.</span>";
     } else {
-      // Kopfzeile: Angaben der Immobilie (Flur/Flurstueck + Hauptflaechen)
+      // Kopfzeile: Flur / Flurst\u00fcck der Immobilie
       const kopf = document.createElement("p");
       kopf.className = "muted small";
       kopf.style.margin = "0 0 8px";
-      kopf.textContent = [
-        prop.flur ? "Flur " + prop.flur : null,
-        prop.flurstueck ? "Flurstück " + prop.flurstueck : null,
-        prop.grundstueck_flaeche != null ? "Grundstücksfläche " + num(prop.grundstueck_flaeche, 2) + " m²" : null,
-        prop.wohnflaeche != null ? "Wohnfläche " + num(prop.wohnflaeche, 2) + " m²" : null,
-        prop.zimmer != null ? prop.zimmer + " Zimmer" : null,
-        prop.garagenstellplaetze != null ? prop.garagenstellplaetze + " Garagenstellplätze" : null,
-      ].filter(Boolean).join(" · ") || "Keine weiteren Angaben erfasst.";
+      const flurAngaben = [prop.flur, prop.flurstueck].filter(Boolean).join("  \u00b7  ");
+      kopf.textContent = flurAngaben ? "Flur / Flurst\u00fcck: " + flurAngaben : "Flur / Flurst\u00fcck: \u2013";
       const inner = document.createElement("table");
       inner.className = "inner-table";
-      inner.innerHTML = "<thead><tr><th>Flur</th><th>Flurstück</th><th>Raum / Fläche</th><th>m²</th><th>Anrechnung</th><th>anrechenbar</th></tr></thead><tbody></tbody>";
+      inner.innerHTML = "<thead><tr><th>Raum</th><th>m\u00b2</th><th>anrechenbar</th></tr></thead><tbody></tbody>";
       const tb = inner.querySelector("tbody");
       rooms.forEach(r => {
         const row = document.createElement("tr");
-        [r.flur || "–", r.flurstueck || "–", r.raum,
-         r.flaeche == null ? "–" : num(r.flaeche, 2), num(r.anrechnung, 2),
-         r.flaeche == null ? "–" : num(r.flaeche * (r.anrechnung ?? 1), 2)].forEach(v => {
-          const c = document.createElement("td"); c.textContent = v; row.appendChild(c);
-        });
+        const c1 = document.createElement("td"); c1.textContent = r.raum; row.appendChild(c1);
+        const c2 = document.createElement("td"); c2.textContent = r.flaeche == null ? "\u2013" : num(r.flaeche, 2); row.appendChild(c2);
+        const c3 = document.createElement("td");
+        c3.textContent = r.flaeche == null ? "\u2013" : num(r.flaeche * (r.anrechnung ?? 1), 2);
+        c3.title = "Anrechnung " + num(r.anrechnung ?? 1, 2) + (r.anrechnung === 0.25 ? " (Terrasse/Balkon)" : "");
+        row.appendChild(c3);
         tb.appendChild(row);
       });
       td.prepend(kopf);
-      const sumW = rooms.reduce((a, r) => a + (r.flaeche || 0) * (r.anrechnung ?? 1), 0);
-      const sumT = rooms.reduce((a, r) => a + (r.flaeche || 0), 0);
-      const foot = document.createElement("p");
+      // Fuss: Grundstuecksflaeche und darunter Wohnflaeche
+      const foot = document.createElement("div");
       foot.className = "muted small";
-      foot.textContent = "Summe: " + num(sumT, 2) + " m² · anrechenbar " + num(sumW, 2) + " m²";
+      foot.style.margin = "8px 0 0";
+      const zeile1 = document.createElement("div");
+      zeile1.textContent = prop.grundstueck_flaeche != null ? "Grundst\u00fccksfl\auche: " + num(prop.grundstueck_flaeche, 2) + " m\u00b2" : "Grundst\u00fccksfl\auche: \u2013";
+      const zeile2 = document.createElement("div");
+      zeile2.textContent = prop.wohnflaeche != null ? "Wohnfl\auche: " + num(prop.wohnflaeche, 2) + " m\u00b2" : "Wohnfl\auche: \u2013";
+      foot.append(zeile1, zeile2);
       td.append(inner, foot);
     }
     er.appendChild(td);
@@ -1914,21 +2139,16 @@ document.addEventListener("DOMContentLoaded", () => {
     stage.innerHTML = "";
     if (!window.DE_KARTE) { stage.textContent = "Kartendaten fehlen (karte_daten.js)."; return; }
     const P = deProj();
-    const pad = 20;
-    const vb = [-pad, -pad, DE_KARTE.breite + 2 * pad, DE_KARTE.hoehe + 2 * pad];
 
-    const svg = svgEl("svg", { viewBox: vb.join(" "), role: "img" });
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${DE_KARTE.breite} ${DE_KARTE.hoehe}`,
+      preserveAspectRatio: "xMidYMid meet", role: "img",
+    });
     svg.classList.add("de-map");
 
     // Bundeslaender
     DE_KARTE.laender.forEach(l => {
       svg.appendChild(svgEl("path", { d: l.path, class: "de-land", "data-name": l.name }));
-    });
-
-    // Fluesse
-    DE_KARTE.fluesse.forEach(fl => {
-      const pts = fl.lonlat.map(([lon, lat]) => P(lon, lat).map(v => v.toFixed(1)).join(",")).join(" ");
-      svg.appendChild(svgEl("polyline", { points: pts, class: "de-fluss" }));
     });
 
     // Staedte
@@ -1940,49 +2160,123 @@ document.addEventListener("DOMContentLoaded", () => {
       svg.appendChild(t);
     });
 
-    // Pinnadeln fuer die Immobilien (Verortung ueber die PLZ)
-    const proPlz = {};
+    // Pinnadeln: nahe beieinanderliegende Objekte werden zu EINEM Punkt mit Zahl zusammengefasst
+    const punkte = [];
+    const nichtVerortet = [];
     props.forEach(pr => {
       const z = (pr.plz || "").trim();
       if (!z) return;
-      (proPlz[z] = proPlz[z] || []).push(pr);
-    });
-    let ohnePlz = [];
-    Object.entries(proPlz).forEach(([z, liste]) => {
       const ko = DE_KARTE.plz[z];
-      if (!ko) { ohnePlz.push(...liste); return; }
-      const [lat, lon] = ko;
-      liste.forEach((pr, idx) => {
-        const [px, py] = P(lon, lat);
-        const dx = idx * 9, dy = -idx * 7;  // mehrere Objekte in einer PLZ versetzen
-        const g = svgEl("g", { class: "de-pin", transform: `translate(${(px + dx).toFixed(1)},${(py + dy).toFixed(1)})` });
-        g.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 7, class: "de-pin-kopf" }));
+      if (!ko) { nichtVerortet.push(pr); return; }
+      const [x, y] = P(ko[1], ko[0]);
+      const nah = punkte.find(pt => Math.hypot(pt.x - x, pt.y - y) < 14);
+      if (nah) nah.props.push(pr);
+      else punkte.push({ x, y, props: [pr] });
+    });
+
+    punkte.forEach(pt => {
+      const g = svgEl("g", { class: "de-pin", transform: `translate(${pt.x.toFixed(1)},${pt.y.toFixed(1)})` });
+      g.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 7, class: "de-pin-kopf" }));
+      if (pt.props.length > 1) {
+        // Cluster: gleicher Kreis, Zahl drin
+        const z = svgEl("text", { x: 0, y: 3.6, class: "de-pin-zahl", "text-anchor": "middle" });
+        z.textContent = pt.props.length;
+        g.appendChild(z);
+      } else {
         g.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 2.6, class: "de-pin-punkt" }));
-        const t = svgEl("text", { x: 0, y: -11, class: "de-pin-label" });
-        t.textContent = pr.code;
-        g.appendChild(t);
-        const tt = svgEl("title");
-        tt.textContent = pr.code + " \u2013 " + ((pr.address || "") + ", " + [pr.plz, pr.city].filter(Boolean).join(" "));
-        g.appendChild(tt);
-        svg.appendChild(g);
+        const lab = svgEl("text", { x: 0, y: -11, class: "de-pin-label" });
+        lab.textContent = pt.props[0].code;
+        g.appendChild(lab);
+      }
+      // Tooltip: Balken mit allen Immobilien dieses Punkts (untereinander)
+      const tip = document.createElement("div");
+      tip.className = "pin-tip";
+      pt.props.forEach(pr => {
+        const zeile = document.createElement("div");
+        zeile.textContent = pr.code + " \u2013 " + [pr.address, [pr.plz, pr.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+        tip.appendChild(zeile);
       });
+      const zeigen = () => {
+        document.querySelectorAll(".pin-tip.open").forEach(t => t.classList.remove("open"));
+        tip.classList.add("open");
+        const kreis = g.querySelector("circle");
+        const r = kreis.getBoundingClientRect();
+        tip.style.left = (r.left + r.width / 2) + "px";
+        tip.style.top = (r.top - 8) + "px";
+        if (!tip.parentNode) document.body.appendChild(tip);
+      };
+      const verbergen = () => setTimeout(() => tip.classList.remove("open"), 300);
+      g.addEventListener("mouseenter", zeigen);
+      g.addEventListener("mouseleave", verbergen);
+      tip.addEventListener("mouseenter", zeigen);
+      tip.addEventListener("mouseleave", verbergen);
+      g.addEventListener("click", ev => {
+        ev.stopPropagation();
+        tip.classList.contains("open") ? tip.classList.remove("open") : zeigen();
+      });
+      svg.appendChild(g);
     });
 
     stage.appendChild(svg);
 
-    if (ohnePlz.length) {
+    // ---- Zoom (Mausrad) + Verschieben (linke Taste halten = festhaltende Hand) ----
+    const z = { x: -20, y: -20, w: DE_KARTE.breite + 40, h: DE_KARTE.hoehe + 40 };
+    const vbSet = () => svg.setAttribute("viewBox", `${z.x} ${z.y} ${z.w} ${z.h}`);
+    vbSet();
+    svg.addEventListener("wheel", e => {
+      e.preventDefault();
+      const maxW = DE_KARTE.breite + 40, minW = maxW / 12;
+      let nw = Math.min(maxW, Math.max(minW, z.w * (e.deltaY > 0 ? 1.15 : 1 / 1.15)));
+      const sk = nw / z.w;
+      const r = svg.getBoundingClientRect();
+      const mx = z.x + (e.clientX - r.left) / r.width * z.w;
+      const my = z.y + (e.clientY - r.top) / r.height * z.h;
+      z.x = mx - (mx - z.x) * sk;
+      z.y = my - (my - z.y) * sk;
+      z.w = nw; z.h = z.h * sk;
+      vbSet();
+    }, { passive: false });
+
+    let ziehe = null;
+    svg.style.cursor = "grab";
+    svg.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return;
+      ziehe = { x: e.clientX, y: e.clientY };
+      svg.setPointerCapture(e.pointerId);
+      svg.style.cursor = "grabbing";
+    });
+    svg.addEventListener("pointermove", e => {
+      if (!ziehe) return;
+      const r = svg.getBoundingClientRect();
+      z.x -= (e.clientX - ziehe.x) / r.width * z.w;
+      z.y -= (e.clientY - ziehe.y) / r.height * z.h;
+      ziehe = { x: e.clientX, y: e.clientY };
+      vbSet();
+    });
+    const ziehEnde = () => { ziehe = null; svg.style.cursor = "grab"; };
+    svg.addEventListener("pointerup", ziehEnde);
+    svg.addEventListener("pointercancel", ziehEnde);
+
+    if (nichtVerortet.length) {
       const hin = document.createElement("p");
       hin.className = "hint";
-      hin.textContent = "Nicht verortet (PLZ unbekannt): " + ohnePlz.map(pr => pr.code).join(", ");
+      hin.style.margin = "10px 4px 0";
+      hin.textContent = "Nicht verortet (PLZ unbekannt): " + nichtVerortet.map(pr => pr.code).join(", ");
       stage.appendChild(hin);
     }
     if (!props.length) {
       const hin = document.createElement("p");
       hin.className = "hint";
+      hin.style.margin = "10px 4px 0";
       hin.textContent = "Noch keine Immobilien angelegt.";
       stage.appendChild(hin);
     }
   }
+
+  // Maus-Zurueck-Taste (die hintere Maustaste) schliesst die Landkarte
+  $("map-overlay").addEventListener("mousedown", e => {
+    if (e.button === 3) { $("map-overlay").classList.add("hidden"); }
+  });
 
   $("btn-karte").addEventListener("click", () => {
     buildKarte(cachedProperties);

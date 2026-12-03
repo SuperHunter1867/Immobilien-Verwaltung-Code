@@ -800,11 +800,11 @@ body.start-mode::before {
 .badge.yellow { background: rgba(250, 204, 21, 0.18); color: #854d0e; border: 1px solid rgba(217, 164, 6, 0.45); }
 
 /* ---- Deutschland-Landkarte (komplett lokal, offline) ---- */
-.map-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 236px; z-index: 150; background: #f4f7fa; padding: 16px 22px; overflow: auto; }
+.map-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 236px; z-index: 150; background: #f4f7fa; padding: 14px 20px; overflow: hidden; display: flex; flex-direction: column; }
 .map-overlay.hidden { display: none; }
 .map-topbar { display: flex; justify-content: flex-start; margin-bottom: 12px; }
-.map-stage { background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 1px 2px rgba(38, 48, 59, 0.05), 0 8px 24px rgba(38, 48, 59, 0.07); }
-.map-stage svg.de-map { width: 100%; height: auto; display: block; }
+.map-stage { background: #fff; border-radius: 14px; padding: 14px; box-shadow: 0 1px 2px rgba(38, 48, 59, 0.05), 0 8px 24px rgba(38, 48, 59, 0.07); flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.map-stage svg.de-map { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
 .de-land { fill: #fbfcfd; stroke: #9aa8b5; stroke-width: 1.1; stroke-linejoin: round; }
 .de-land:hover { fill: #eef6f8; }
 .de-fluss { fill: none; stroke: #9fc8e8; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -822,3 +822,11 @@ body.start-mode::before {
 
 /* Vorschlag eines Dateinamens: Luft zwischen Text und Feld */
 #p-notar-control label.dz-label input, #p-sonstige-control label.dz-label input { margin-top: 8px; }
+
+/* Cluster-Punkt (mehrere Immobilien an einem Ort): Zahl im Kreis */
+.de-pin-zahl { font-size: 10px; font-weight: 800; fill: #ffffff; }
+/* Tooltip-Balken an den Pinnadeln (laeuft ueber alle Raender) */
+.pin-tip { position: fixed; z-index: 400; transform: translate(-50%, -100%); background: #fff; border: 1px solid #dfe6ec; border-radius: 9px; box-shadow: 0 10px 30px rgba(38, 48, 59, 0.18); padding: 8px 12px; display: none; flex-direction: column; gap: 3px; pointer-events: auto; max-width: 460px; }
+.pin-tip.open { display: flex; }
+.pin-tip div { font-size: 0.85rem; color: #33414f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.de-fluss { display: none; }

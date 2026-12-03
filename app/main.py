@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.9.1"
+APP_VERSION = "1.10.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -1709,6 +1709,296 @@ async def sonstige_ablegen(
     return {"doc_id": doc_id, "ablage_name": ziel.name}
 
 
+# ---------------------------------------------------------------- Mietvertrag (Mieterbestand, Stufen-Flow)
+@app.post("/api/tenants/analyze-mietvertrag")
+async def analyze_mietvertrag(
+    files: list[UploadFile] = File(...),
+    code: str = Form(""),
+    dateiname: str = Form(""),
+    dateiname_bearbeitet: str = Form(""),
+):
+    """Mietvertrag: Seiten zusammenheften, in Ordner 05/<code> ablegen und auswerten.
+
+    Die KI liest Mieter 1 und Mieter 2 (Vor- und Zuname) sowie das Datum der
+    UNTERSCHRIFT (das hoehere Datum, meist auf der letzten Seite) - daraus wird
+    der Dateiname gebaut. Wie beim Notarvertrag muss die KI bestaetigen, dass es
+    ein Mietvertrag ist, sonst wird NICHTS abgelegt."""
+    if not ollama_running():
+        raise HTTPException(503, "Ollama laeuft nicht. Bitte Ollama starten (Startmenue -> Ollama).")
+    if not files:
+        raise HTTPException(422, "Keine Datei uebergeben.")
+    code = (code or "").strip() or "MV00"
+
+    saved = []
+    for f in files:
+        suffix = Path(f.filename or "seite").suffix.lower() or ".pdf"
+        tmp = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + f"-miet-part{len(saved)}" + suffix)
+        tmp.write_bytes(await f.read())
+        saved.append(tmp)
+
+    combined = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-Mietvertrag.pdf")
+    try:
+        combine_to_pdf(saved, combined)
+    finally:
+        for t in saved:
+            t.unlink(missing_ok=True)
+
+    try:
+        text = extract_text(combined)
+    except Exception:
+        text = ""
+
+    # Vorp ruefung: Sieht das Dokument nach einem Mietvertrag aus?
+    text_lower = text.lower()
+    miet_zeichen = ["mietvertrag", "mieter", "vermieter", "miete", "kaution", "mietbeginn",
+                    "mietobjekt", "nebenkosten", "mietr\u00e4ume", "mietr\u00e4umlichkeit"]
+    treffer = sum(1 for z in miet_zeichen if z in text_lower)
+    if text.strip() and treffer < 2:
+        raise HTTPException(
+            422, "Das Dokument sieht nicht nach einem Mietvertrag aus (keine typischen Formulierungen wie "
+                 "'Mietvertrag', 'Mieter', 'Vermieter', 'Kaution' gefunden). Es wurde NICHTS abgelegt. "
+                 f"Die zusammengef\u00fcgte Datei liegt zur Pr\u00fcfung im Posteingang-Ordner: {combined.name}")
+
+    prompt = (
+        "Du analysierst einen deutschen Mietvertrag (Wohnraum).\n"
+        "Antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text):\n"
+        '{"mieter1": "Vor- und Zuname des ersten Mieters oder leer", '
+        '"mieter2": "Vor- und Zuname eines zweiten Mieters oder leer (wenn nur einer, leer)", '
+        '"datum_unterschrift": "JJJJ-MM-TT oder leer", "ist_mietvertrag": true oder false}\n'
+        "'datum_unterschrift': das Datum, wann der Mietvertrag UNTERSCHRIEBEN wurde \u2013 steht meist auf der\n"
+        "letzten Seite; bei zwei Unterschriften das HOEHERE Datum nehmen.\n"
+        "'ist_mietvertrag': true, wenn das Dokument ein Mietvertrag ist, sonst false.\n"
+        "Nur Werte, die wirklich im Text stehen. NICHT raten.\n"
+        "WICHTIG: Wenn du dir bei einem Wert nicht sicher bist, lass das Feld LEER. Niemals etwas erfinden."
+    )
+    full_prompt = prompt + "\n\nVertragstext:\n" + text[:6000]
+
+    proposal = None
+    last_error = None
+    for model in OLLAMA_MODELS:
+        try:
+            resp = httpx.post(
+                OLLAMA_URL + "/api/generate",
+                json={"model": model, "prompt": full_prompt, "stream": False,
+                      "options": {"temperature": 0}},
+                timeout=httpx.Timeout(600.0, connect=10.0),
+            )
+            resp.raise_for_status()
+            _m = re.search(r"\{.*\}", resp.json()["response"], re.DOTALL)
+            proposal = json.loads(_m.group(0)) if _m else None
+            if proposal is not None:
+                break
+        except httpx.HTTPStatusError as exc:
+            last_error = exc
+            continue
+        except (ValueError, json.JSONDecodeError) as exc:
+            last_error = exc
+            continue
+
+    if proposal is not None and proposal.get("ist_mietvertrag") is False:
+        raise HTTPException(
+            422, "Die KI erkennt in diesem Dokument keinen Mietvertrag. Es wurde NICHTS abgelegt. "
+                 "Bitte pr\u00fcfe, ob du die richtigen Dateien (alle Seiten des Mietvertrags) eingeworfen hast. "
+                 f"Die zusammengef\u00fcgte Datei liegt zur Pr\u00fcfung im Posteingang-Ordner: {combined.name}")
+
+    unsicher = {"", "unbekannt", "unbekannt.", "n/a", "-", "--", "?", "keine", "keine angabe",
+                "nicht erkennbar", "null", "none", "kein wert"}
+    def _sauber_t(w):
+        w = (w or "").strip()
+        return "" if w.lower() in unsicher else w
+
+    vorschlag = {"mieter1": "", "mieter2": ""}
+    hinweis = None
+    if proposal is None:
+        hinweis = ("Die KI konnte den Mietvertrag nicht auswerten"
+                   + (f" ({last_error})" if last_error else "")
+                   + ". Der Vertrag wurde zusammengef\u00fcgt und abgelegt \u2013 die Felder bitte von Hand ausfuellen.")
+    else:
+        vorschlag = {"mieter1": _sauber_t(proposal.get("mieter1")),
+                     "mieter2": _sauber_t(proposal.get("mieter2"))}
+
+    # Dateiname: MV01_Mietvertrag_TT.MM.JJJJ (Unterschriftsdatum, sonst heute)
+    final_name = (dateiname or "").strip() if str(dateiname_bearbeitet).lower() in ("1", "true", "yes") else ""
+    if not final_name:
+        us_datum = str((proposal or {}).get("datum_unterschrift") or "").strip()
+        m_us = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", us_datum)
+        if m_us:
+            datum_name = f"{m_us.group(3)}.{m_us.group(2)}.{m_us.group(1)}"
+        else:
+            datum_name = datetime.now().strftime("%d.%m.%Y")
+        final_name = f"{code}_Mietvertrag_{datum_name}"
+    final_name = sanitize_filename(final_name) or f"{code}_Mietvertrag_{datetime.now().strftime('%d.%m.%Y')}"
+    if not final_name.lower().endswith(".pdf"):
+        final_name += ".pdf"
+
+    # Ablegen: Ordner 05 (Mietverhaeltnisse - Mieterakten) -> eigener Unterordner je Code.
+    # Ein Mietvertrag ist eindeutig: schon vorhandenen fuer diesen Code ersetzen.
+    ziel_ordner = folder_dir("05") / code
+    ziel_ordner.mkdir(parents=True, exist_ok=True)
+    conn = get_connection()
+    try:
+        alte = conn.execute(
+            "SELECT id, file_path FROM documents WHERE doc_type='Mietvertrag' AND file_path LIKE ?",
+            (str(ziel_ordner) + "%",),
+        ).fetchall()
+        for alt in alte:
+            try:
+                Path(alt["file_path"]).unlink(missing_ok=True)
+            except OSError:
+                pass
+            conn.execute("DELETE FROM documents WHERE id=?", (alt["id"],))
+        conn.commit()
+    finally:
+        conn.close()
+    ziel = ziel_ordner / final_name
+    shutil.move(str(combined), str(ziel))
+
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status) "
+            "VALUES ('05', 'Mietvertrag', ?, ?, '', 'approved')",
+            (ziel.stem, str(ziel)),
+        )
+        conn.commit()
+        doc_id = cur.lastrowid
+    finally:
+        conn.close()
+
+    out = {"doc_id": doc_id, "ablage_name": ziel.name,
+           "ablage_ordner": str(ziel_ordner), "vorschlag": vorschlag}
+    if hinweis:
+        out["hinweis"] = hinweis
+    elif not text.strip():
+        out["hinweis"] = "Der Mietvertrag konnte nicht gelesen werden (Fotos unlesbar?). Bitte die Felder von Hand ausfuellen."
+    return out
+
+
+@app.post("/api/tenants/sonstige-vorschlag")
+async def tenant_sonstige_vorschlag(
+    files: list[UploadFile] = File(...),
+    code: str = Form(""),
+):
+    """KI-Vorschlag fuer den Dateinamen einer sonstigen Unterlage zum Mietverhaeltnis."""
+    if not files:
+        raise HTTPException(422, "Keine Datei uebergeben.")
+    code = (code or "").strip() or "MV00"
+
+    saved = []
+    for f in files:
+        suffix = Path(f.filename or "seite").suffix.lower() or ".pdf"
+        tmp = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + f"-tmv-part{len(saved)}" + suffix)
+        tmp.write_bytes(await f.read())
+        saved.append(tmp)
+    combined = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-Sonstige-MV-Vorschau.pdf")
+    try:
+        combine_to_pdf(saved, combined)
+        try:
+            text = extract_text(combined)
+        except Exception:
+            text = ""
+    finally:
+        combined.unlink(missing_ok=True)
+        for t in saved:
+            t.unlink(missing_ok=True)
+
+    fallback = f"{code}_Sonstige Unterlage_Unterlage_{datetime.now().strftime('%d.%m.%Y')}"
+    if not text.strip():
+        return {"dateiname": fallback,
+                "hinweis": "Inhalt konnte nicht gelesen werden \u2013 Dateiname bitte von Hand anpassen."}
+    if not ollama_running():
+        return {"dateiname": fallback,
+                "hinweis": "Ollama laeuft nicht \u2013 Dateiname bitte von Hand anpassen."}
+
+    prompt = (
+        "Du liest eine gescannte Unterlage aus einer Mieterakte "
+        "(z. B. Wohnungsuebergabeprotokoll, Wohnungsuebergabe, Betreiberauskunft, Gehaltsnachweis).\n"
+        "Antworte AUSSCHLIESSLICH mit JSON (kein weiterer Text):\n"
+        '{"stichwort": "1-3 Woerter", "datum": "JJJJ-MM-TT oder leer"}\n'
+        "Stichwort: was die Unterlage ist. Datum: Datum des Schreibens; wenn nicht erkennbar, leer lassen.\n"
+        "Nur Werte, die wirklich im Text stehen. NICHT raten."
+    )
+    stichwort = ""
+    datum = ""
+    for model in OLLAMA_MODELS:
+        try:
+            resp = httpx.post(
+                OLLAMA_URL + "/api/generate",
+                json={"model": model, "prompt": prompt + "\n\nText:\n" + text[:4000],
+                      "stream": False, "options": {"temperature": 0}},
+                timeout=httpx.Timeout(600.0, connect=10.0),
+            )
+            resp.raise_for_status()
+            _m = re.search(r"\{.*\}", resp.json()["response"], re.DOTALL)
+            if _m:
+                antwort = json.loads(_m.group(0))
+                stichwort = str(antwort.get("stichwort") or "").strip()
+                datum = str(antwort.get("datum") or "").strip()
+                if stichwort:
+                    break
+        except Exception:
+            continue
+    if not stichwort and not datum:
+        return {"dateiname": fallback,
+                "hinweis": "Die KI konnte nichts Vorschlagen \u2013 bitte von Hand anpassen."}
+    m_d = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", datum)
+    if m_d:
+        datum = f"{m_d.group(3)}.{m_d.group(2)}.{m_d.group(1)}"
+    else:
+        datum = datetime.now().strftime("%d.%m.%Y")
+    name = sanitize_filename(f"{code}_Sonstige Unterlage_{stichwort or 'Unterlage'}_{datum}")
+    return {"dateiname": name}
+
+
+@app.post("/api/tenants/sonstige-ablegen")
+async def tenant_sonstige_ablegen(
+    files: list[UploadFile] = File(...),
+    code: str = Form(...),
+    dateiname: str = Form(...),
+):
+    """Legt die sonstige Unterlage in Ordner 05/<code>/Sonstige Unterlagen ab."""
+    if not files:
+        raise HTTPException(422, "Keine Datei uebergeben.")
+    code = (code or "").strip()
+    if not code:
+        raise HTTPException(400, "Code fehlt (MV01, MV02, ...).")
+
+    saved = []
+    for f in files:
+        suffix = Path(f.filename or "seite").suffix.lower() or ".pdf"
+        tmp = INBOX_DIR / (datetime.now().strftime("%Y%m%d-%H%M%S") + f"-tmv-ab{len(saved)}" + suffix)
+        tmp.write_bytes(await f.read())
+        saved.append(tmp)
+
+    name = sanitize_filename(dateiname or "")
+    if not name:
+        name = f"{code}_Sonstige Unterlage_Unterlage_{datetime.now().strftime('%d.%m.%Y')}"
+    if not name.lower().endswith(".pdf"):
+        name += ".pdf"
+
+    ziel_ordner = folder_dir("05") / code / "Sonstige Unterlagen"
+    ziel_ordner.mkdir(parents=True, exist_ok=True)
+    ziel = unique_path(ziel_ordner / name)
+    try:
+        combine_to_pdf(saved, ziel)
+    finally:
+        for t in saved:
+            t.unlink(missing_ok=True)
+
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO documents (folder, doc_type, title, file_path, ocr_text, ai_status) "
+            "VALUES ('05', 'Sonstige Unterlage', ?, ?, '', 'approved')",
+            (ziel.stem, str(ziel)),
+        )
+        conn.commit()
+        doc_id = cur.lastrowid
+    finally:
+        conn.close()
+    return {"doc_id": doc_id, "ablage_name": ziel.name}
+
+
 # ---------------------------------------------------------------- Reset (nur Bearbeitungsmodus)
 class AdminReset(BaseModel):
     confirm: str
@@ -2055,36 +2345,86 @@ def next_codes(property_id: int):
 def list_tenants():
     conn = get_connection()
     try:
-        rows = conn.execute(
-            "SELECT id, name, email, phone, iban FROM tenants ORDER BY name"
-        ).fetchall()
-        return to_dicts(rows)
+        out = []
+        for r in conn.execute(
+            "SELECT id, code, name, name2, email, phone, mietvertrag_doc_id FROM tenants ORDER BY code, name"
+        ).fetchall():
+            d = dict(r)
+            if d.get("mietvertrag_doc_id"):
+                mv = conn.execute(
+                    "SELECT id, title FROM documents WHERE id=?", (d["mietvertrag_doc_id"],)
+                ).fetchone()
+                d["mietvertrag_doc_id"] = mv["id"] if mv else None
+                d["mietvertrag_title"] = mv["title"] if mv else None
+            else:
+                d["mietvertrag_doc_id"] = None
+                d["mietvertrag_title"] = None
+            d["sonstige"] = [
+                dict(s) for s in conn.execute(
+                    "SELECT id, title FROM documents WHERE tenant_id=? AND doc_type='Sonstige Unterlage' ORDER BY id",
+                    (d["id"],),
+                ).fetchall()
+            ]
+            out.append(d)
+        return out
     finally:
         conn.close()
 
 
-class TenantIn(BaseModel):
-    name: str
-    email: str | None = None
-    phone: str | None = None
-    iban: str | None = None
-
-
 @app.post("/api/tenants", status_code=201)
-def create_tenant(t: TenantIn):
+async def create_tenant(
+    code: str = Form(...),
+    mieter1: str = Form(...),
+    mieter2: str = Form(""),
+    mietvertrag_doc_id: int = Form(0),
+    sonstige_doc_ids: str = Form(""),
+    # Flaechen/Raeume werden entgegengenommen, aber noch NICHT gespeichert -
+    # wohin sie gehoeren, klaren wir, sobald feststeht, wie sie beim Mieter gezählt werden.
+    grundstueck_flaeche: str = Form(""),
+    wohnflaeche: str = Form(""),
+    zimmer: str = Form(""),
+    garagenstellplaetze: str = Form(""),
+    raeume: str = Form(""),
+    flur1: str = Form(""),
+    flur2: str = Form(""),
+):
+    """Neuen Mieter anlegen (Stufen-Flow wie beim Immobilienbestand).
+
+    Der Mietvertrag wurde schon vorher in Ordner 05 abgelegt und wird hier nur
+    noch mit dem Mieter verknuepft. Mieter 2 ist optional (z. B. Ehepaar)."""
+    code = (code or "").strip()
+    if not code:
+        raise HTTPException(400, "Code fehlt (MV01, MV02, ...).")
+    if not mietvertrag_doc_id:
+        raise HTTPException(
+            400, "Mietvertrag ist ein Pflichtfeld. Bitte zuerst zusammenf\u00fcgen, ablegen und auswerten.")
+    mieter1 = (mieter1 or "").strip()
+    if not mieter1:
+        raise HTTPException(400, "Bitte mindestens Mieter 1 (Vor- und Zuname) angeben.")
+
+    doc_ids = [mietvertrag_doc_id]
+    for x in (sonstige_doc_ids or "").split(","):
+        x = x.strip()
+        if x.isdigit():
+            doc_ids.append(int(x))
+
     conn = get_connection()
     try:
         cur = conn.execute(
-            "INSERT INTO tenants (name, email, phone, iban) VALUES (?,?,?,?)",
-            (t.name, t.email, t.phone, t.iban),
+            "INSERT INTO tenants (code, name, name2, mietvertrag_doc_id) VALUES (?,?,?,?)",
+            (code, mieter1, (mieter2 or "").strip() or None, mietvertrag_doc_id),
         )
+        tenant_id = cur.lastrowid
+        for doc_id in doc_ids:
+            conn.execute("UPDATE documents SET tenant_id=? WHERE id=?", (tenant_id, doc_id))
         conn.commit()
-        return {"id": cur.lastrowid}
     except Exception as exc:
         conn.rollback()
         raise HTTPException(400, str(exc))
     finally:
         conn.close()
+
+    return {"id": tenant_id}
 
 
 # ---------------------------------------------------------------- Verträge

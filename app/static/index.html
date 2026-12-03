@@ -145,8 +145,6 @@
       <div id="p-fields" class="hidden">
         <h4 class="sub-head">Stammdaten laut Notarvertrag – bitte prüfen:</h4>
         <div class="grid">
-          <label>Flur<input id="p-flur" placeholder="z. B. 1"></label>
-          <label>Flurstück<input id="p-flurstueck" placeholder="z. B. 79/8"></label>
           <label>Straße und Nummer<input id="p-address" required></label>
           <label>Postleitzahl<input id="p-plz" required inputmode="numeric" maxlength="5" placeholder="z. B. 39317"></label>
           <label>Ort<input id="p-city" required></label>
@@ -164,16 +162,18 @@
         <h4 class="sub-head">Flächen und Räume – bitte pflegen:</h4>
         <p class="hint">Diese Angaben werden nicht aus dem Notarvertrag ausgelesen.</p>
         <div class="grid">
+          <label>Flur / Flurstück<input id="f-flur1" placeholder="z. B. 1 / 79/8 (Pflicht)"></label>
+          <label>Flur / Flurstück (optional)<input id="f-flur2" placeholder="z. B. 1 / 81/3"></label>
+        </div>
+        <div class="grid" style="margin-top: 14px; border-top: 1px solid #dfe6ec; padding-top: 14px;">
           <label>Grundstücksfläche (m²)<input id="f-grundstueck" inputmode="decimal" placeholder="z. B. 850"></label>
           <label>Wohnfläche (m²)<input id="f-wohnflaeche" inputmode="decimal" placeholder="z. B. 142,5"></label>
           <label>Anzahl Zimmer<input id="f-zimmer" inputmode="numeric" placeholder="z. B. 6"></label>
         </div>
-        <div class="grid" style="margin-top: 14px;">
+        <div class="grid" style="margin-top: 14px; border-top: 1px solid #dfe6ec; padding-top: 14px;">
           <label>Küche (m²)<input id="f-kueche" inputmode="decimal"></label>
           <label>Bad (m²)<input id="f-bad" inputmode="decimal"></label>
           <label>Wohnraum (m²)<input id="f-wohnraum" inputmode="decimal"></label>
-        </div>
-        <div class="grid" style="margin-top: 14px;">
           <label>Windfang (m²)<input id="f-windfang" inputmode="decimal"></label>
           <label>Terrasse (m²)<input id="f-terrasse" inputmode="decimal"></label>
           <label>Garagenstellplätze (Anzahl)<input id="f-garagen" inputmode="numeric" placeholder="z. B. 2"></label>
@@ -227,56 +227,94 @@
   </section>
 
   <section id="page-tenants" class="page">
-    <div class="page-head"><h1>Mieter</h1>
+    <div class="page-head"><h1>Mieterbestand</h1>
       <button class="btn primary" id="btn-show-tenant-form">＋ Neuer Mieter</button>
-      <button class="btn secondary" id="btn-show-payment-form">＋ Mieteingang erfassen</button>
     </div>
     <form id="form-tenant" class="form-panel hidden">
-      <h3>Neuer Mieter (mit Mietverhältnis)</h3>
-      <div class="grid">
-        <label>Name<input id="t-name" required></label>
-        <label>E-Mail<input type="email" id="t-email"></label>
-        <label>Telefon<input id="t-phone"></label>
-        <label>Einheit (Einzug)<select id="t-unit" required></select></label>
-        <label>Vertrags-Beginn<input type="date" id="t-start"></label>
-        <label>Kaltmiete (EUR)<input type="number" step="0.01" id="t-rent_net"></label>
-        <label>NK-Vorauszahlung (EUR)<input type="number" step="0.01" id="t-rent_nk"></label>
-        <label>Kaution (EUR)<input type="number" step="0.01" id="t-deposit"></label>
+      <h3>Neuen Mieter anlegen</h3>
+      <div class="grid prop-step1" id="mv-code-wrap">
+        <label>Code<input id="mv-code" required readonly class="readonly-gray code-input"></label>
       </div>
-      <div class="actions"><button type="submit" class="btn primary">Mieter + Mietvertrag anlegen</button></div>
+      <label class="dz-label" id="mv-vertrag-label">Mietvertrag (Pflichtfeld)</label>
+      <div id="mv-drop" class="dropzone small-dropzone">
+        <span class="dz-icon">⇩</span>
+        <span class="dz-text">Mietvertrag hierher ziehen oder klicken zum Auswählen (mehrere Bilder/PDF möglich)</span>
+        <input type="file" id="mv-vertrag" multiple required accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
+      </div>
+      <div id="mv-control" class="hidden">
+        <h4 class="sub-head">Sortiere die Dateien des Mietvertrages.</h4>
+        <div id="mv-pages" class="pages-row"></div>
+        <label class="dz-label">Vorschlag eines Dateinamens:&nbsp;<input id="mv-name"></label>
+        <div class="actions">
+          <button type="button" id="mv-analyze" class="btn primary">Zusammenfügen, Ablegen und Auswerten</button>
+          <button type="button" id="mv-cancel" class="btn danger">✘ Auswahl löschen</button>
+        </div>
+      </div>
+      <div id="mv-done" class="hidden">
+        <h4 class="sub-head">Mietvertrag abgelegt</h4>
+        <p class="hint" id="mv-done-info"></p>
+        <button type="button" id="mv-open" class="btn secondary">📄 Mietvertrag ansehen</button>
+      </div>
+      <div id="mv-fields" class="hidden">
+        <h4 class="sub-head">Stammdaten laut Mietvertrag – bitte prüfen:</h4>
+        <div class="grid">
+          <label>Mieter 1 (Vor- und Zuname)<input id="mv-mieter1" required></label>
+          <label>Mieter 2 (Vor- und Zuname)<input id="mv-mieter2"></label>
+        </div>
+        <div class="actions"><button type="submit" class="btn primary">Auswahl bestätigen</button></div>
+      </div>
+      <div id="mv-flaechen" class="hidden">
+        <h4 class="sub-head">Flächen und Räume – bitte pflegen:</h4>
+        <p class="hint">Diese Angaben werden nicht aus dem Mietvertrag ausgelesen.</p>
+        <div class="grid">
+          <label>Flur / Flurstück<input id="m-flur1" placeholder="z. B. 1 / 79/8 (Pflicht)"></label>
+          <label>Flur / Flurstück (optional)<input id="m-flur2" placeholder="z. B. 1 / 81/3"></label>
+        </div>
+        <div class="grid" style="margin-top: 14px; border-top: 1px solid #dfe6ec; padding-top: 14px;">
+          <label>Grundstücksfläche (m²)<input id="m-grundstueck" inputmode="decimal" placeholder="z. B. 850"></label>
+          <label>Wohnfläche (m²)<input id="m-wohnflaeche" inputmode="decimal" placeholder="z. B. 142,5"></label>
+          <label>Anzahl Zimmer<input id="m-zimmer" inputmode="numeric" placeholder="z. B. 6"></label>
+        </div>
+        <div class="grid" style="margin-top: 14px; border-top: 1px solid #dfe6ec; padding-top: 14px;">
+          <label>Küche (m²)<input id="m-kueche" inputmode="decimal"></label>
+          <label>Bad (m²)<input id="m-bad" inputmode="decimal"></label>
+          <label>Wohnraum (m²)<input id="m-wohnraum" inputmode="decimal"></label>
+          <label>Windfang (m²)<input id="m-windfang" inputmode="decimal"></label>
+          <label>Terrasse (m²)<input id="m-terrasse" inputmode="decimal"></label>
+          <label>Garagenstellplätze (Anzahl)<input id="m-garagen" inputmode="numeric" placeholder="z. B. 2"></label>
+        </div>
+        <div class="actions">
+          <button type="button" id="mv-flaechen-zurueck" class="btn secondary">↩ Zurück zu den Stammdaten</button>
+          <button type="button" id="mv-flaechen-save" class="btn primary">Speichern</button>
+        </div>
+      </div>
+      <div id="mv-sonstige" class="hidden">
+        <h4 class="sub-head">Sonstige Unterlagen (optional)</h4>
+        <p class="hint">Je zusammenhängende Unterlage einzeln einspielen.</p>
+        <div id="mv-sonstige-drop" class="dropzone small-dropzone">
+          <span class="dz-icon">⇩</span>
+          <span class="dz-text">Sonstige Unterlagen hierher ziehen oder klicken zum Auswählen (mehrere Bilder/PDF möglich)</span>
+          <input type="file" id="mv-sonstige-files" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.bmp,.webp">
+        </div>
+        <div id="mv-sonstige-control" class="hidden">
+          <h4 class="sub-head">Sortiere die Dateien der sonstigen Unterlage.</h4>
+          <div id="mv-sonstige-pages" class="pages-row"></div>
+          <label class="dz-label">Vorschlag eines Dateinamens:&nbsp;<input id="mv-sonstige-name"></label>
+          <div class="actions">
+            <button type="button" id="mv-sonstige-ablegen-btn" class="btn primary">Datei ablegen</button>
+            <button type="button" id="mv-sonstige-cancel" class="btn danger">✘ Auswahl löschen</button>
+          </div>
+        </div>
+        <ul id="mv-sonstige-list" class="hint" style="margin: 6px 0 0; padding-left: 18px;"></ul>
+        <div class="actions">
+          <button type="button" id="mv-sonstige-zurueck" class="btn secondary">↩ Zurück zu den Stammdaten</button>
+          <button type="button" id="mv-sonstige-save" class="btn primary">Mieter anlegen</button>
+        </div>
+      </div>
     </form>
     <div class="table-wrap">
       <table id="tbl-tenants">
-        <thead><tr><th>Mietverhältnis</th><th>Mieter</th><th>E-Mail</th><th>Telefon</th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-    <form id="form-payment" class="form-panel hidden">
-      <h3>Zahlung erfassen (Mieteingang)</h3>
-      <div class="grid">
-        <label>Vertrag<select id="pay-lease"></select></label>
-        <label>Bereich<select id="pay-bereich">
-          <option>Vermietung</option><option>Kapitalerträge</option><option>Steuererstattung</option><option>Sonstiges</option>
-        </select></label>
-        <label>Datum Geldeingang<input type="date" id="pay-date" required></label>
-        <label>Art<select id="pay-kind">
-          <option>Miete</option><option>Nebenkosten</option><option>Kaution</option><option>Sonstiges</option>
-        </select></label>
-        <label>Zahler / Herkunft<input id="pay-zahler"></label>
-        <label>Für Monat (z. B. 2026-01)<input id="pay-fuer_monat"></label>
-        <label>Betrag (EUR)<input type="number" step="0.01" id="pay-amount" required></label>
-        <label>Status<select id="pay-status">
-          <option>gegangen</option><option>offen</option><option>ruecklaeufig</option>
-        </select></label>
-        <label>Notiz<input id="pay-note"></label>
-      </div>
-      <input type="hidden" id="pay-force" value="">
-      <div class="actions"><button type="submit" class="btn primary">Zahlung speichern</button></div>
-    </form>
-    <h2 class="sub-head">Zahlungen</h2>
-    <div class="table-wrap">
-      <table id="tbl-payments">
-        <thead><tr><th>Buchung</th><th>Geldeingang</th><th>Bereich</th><th>Vertrag</th><th>Mieter</th><th>Art</th><th>Zahler</th><th>Für Monat</th><th>Betrag</th><th>Status</th></tr></thead>
+        <thead><tr><th>Mietverhältnis</th><th>Mieter</th><th>Mietvertrag</th><th>Sonstige Unterlagen</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
