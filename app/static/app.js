@@ -1429,7 +1429,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("btn-show-tenant-form").addEventListener("click", async () => {
     $("form-tenant").classList.toggle("hidden");
-    if ($("form-tenant").classList.contains("hidden")) return;
+    const offen = !$("form-tenant").classList.contains("hidden");
+    // Button-Tausch an gleicher Stelle: offen -> "Erfassung abbrechen", zu -> "+ Neuer Mieter"
+    $("btn-show-tenant-form").classList.toggle("hidden", offen);
+    $("btn-tenant-abbruch").classList.toggle("hidden", !offen);
+    if (!offen) return;
     mvFlowZuruecksetzen();
     // Code automatisch: MV01 bei leerer Liste, sonst fortlaufend
     const tenants = await api("/api/tenants");
@@ -1437,6 +1441,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const codes = tenants.map(t => t.code).filter(Boolean).sort();
     if (codes.length) n = parseInt(codes[codes.length - 1].replace(/\D/g, ""), 10) + 1;
     $("mv-code").value = "MV" + String(n).padStart(2, "0");
+  });
+
+  $("btn-tenant-abbruch").addEventListener("click", () => {
+    $("form-tenant").classList.add("hidden");
+    $("btn-tenant-abbruch").classList.add("hidden");
+    $("btn-show-tenant-form").classList.remove("hidden");
+    mvFlowZuruecksetzen();
   });
 
   // ---- Abschluss: Mieter anlegen ----

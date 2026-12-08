@@ -31,7 +31,7 @@ INBOX_DIR = DATA_DIR / "inbox"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = ["llama3.1:8b", "llama3.2:3b"]
 
-APP_VERSION = "1.10.1"
+APP_VERSION = "1.11.0"
 
 app = FastAPI(title="Immobilien-Manager", version=APP_VERSION)
 
@@ -2141,7 +2141,8 @@ def list_properties():
         out = []
         for r in conn.execute(
             "SELECT id, code, name, address, plz, city, purchase_date, purchase_price, finanzierung, "
-            "flur, flurstueck FROM properties ORDER BY code"
+            "flur, flurstueck, kreditsumme, eigenkapital, zinssatz, eff_zinssatz, laufzeit_jahre "
+            "FROM properties ORDER BY code"
         ).fetchall():
             d = dict(r)
             notar = conn.execute(
@@ -2361,10 +2362,7 @@ def list_tenants():
     try:
         out = []
         for r in conn.execute(
-            "SELECT id, code, name, name2, email, phone, mietvertrag_doc_id, "
-            "property_id, einzugsdatum, auszugsdatum, mietbeginn, mietende, "
-            "kaltmiete, betriebskosten, kaution, mieterhoehung, staffelmieten "
-            "FROM tenants ORDER BY code, name"
+            "SELECT * FROM tenants ORDER BY code, name"
         ).fetchall():
             if r["property_id"]:
                 prop = conn.execute(
