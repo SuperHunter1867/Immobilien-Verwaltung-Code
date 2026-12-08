@@ -2157,6 +2157,13 @@ def list_properties():
                     "ORDER BY id", (d["id"],),
                 ).fetchall()
             ]
+            mieter = conn.execute(
+                "SELECT id, name, name2 FROM tenants WHERE property_id=? AND auszugsdatum IS NULL LIMIT 1",
+                (d["id"],),
+            ).fetchone()
+            d["mieter_id"] = mieter["id"] if mieter else None
+            d["mieter_name"] = (mieter["name"] or "") if mieter else None
+            d["mieter_name2"] = (mieter["name2"] or "") if mieter else None
             out.append(d)
         return out
     finally:
@@ -2180,6 +2187,11 @@ async def create_property(
     raeume: str = Form(""),
     notar_doc_id: int = Form(0),
     sonstige_doc_ids: str = Form(""),
+    kreditsumme: str = Form(""),
+    eigenkapital: str = Form(""),
+    zinssatz: str = Form(""),
+    eff_zinssatz: str = Form(""),
+    laufzeit_jahre: str = Form(""),
 ):
     """Objekt anlegen (letzter Schritt des Stufen-Flows).
 
@@ -2220,11 +2232,13 @@ async def create_property(
 
         cur = conn.execute(
             "INSERT INTO properties (code, name, address, plz, city, purchase_date, finanzierung, "
-            "flur, flurstueck, grundstueck_flaeche, wohnflaeche, zimmer, garagenstellplaetze) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "flur, flurstueck, grundstueck_flaeche, wohnflaeche, zimmer, garagenstellplaetze, "
+            "kreditsumme, eigenkapital, zinssatz, eff_zinssatz, laufzeit_jahre) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (code, name, address or None, plz or None, city or None, purchase_date or None, fin,
              flur.strip() or None, flurstueck.strip() or None,
-             _zahl(grundstueck_flaeche), _zahl(wohnflaeche), _zahl(zimmer, True), _zahl(garagenstellplaetze, True)),
+             _zahl(grundstueck_flaeche), _zahl(wohnflaeche), _zahl(zimmer, True), _zahl(garagenstellplaetze, True),
+             _zahl(kreditsumme), _zahl(eigenkapital), _zahl(zinssatz), _zahl(eff_zinssatz), _zahl(laufzeit_jahre, True)),
         )
         property_id = cur.lastrowid
         for doc_id in doc_ids:
@@ -2347,8 +2361,23 @@ def list_tenants():
     try:
         out = []
         for r in conn.execute(
-            "SELECT id, code, name, name2, email, phone, mietvertrag_doc_id FROM tenants ORDER BY code, name"
+            "SELECT id, code, name, name2, email, phone, mietvertrag_doc_id, "
+            "property_id, einzugsdatum, auszugsdatum, mietbeginn, mietende, "
+            "kaltmiete, betriebskosten, kaution, mieterhoehung, staffelmieten "
+            "FROM tenants ORDER BY code, name"
         ).fetchall():
+            if r["property_id"]:
+                prop = conn.execute(
+                    "SELECT code, address, city FROM properties WHERE id=?", (r["property_id"],)
+                ).fetchone()
+                if prop:
+                    r = dict(r)
+                    r["property_code"] = prop["code"]
+                    r["property_adresse"] = prop["address"] or ""
+                else:
+                    r = dict(r)
+            else:
+                r = dict(r)
             d = dict(r)
             if d.get("mietvertrag_doc_id"):
                 mv = conn.execute(
@@ -2371,6 +2400,17 @@ def list_tenants():
         conn.close()
 
 
+def _de_zahl(raw):
+    """'800,50' -> 800.5 (deutsche Dezimal-Eingabe)."""
+    raw = (raw or "").strip().replace(".", "").replace(",", ".")
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
 @app.post("/api/tenants", status_code=201)
 async def create_tenant(
     code: str = Form(...),
@@ -2387,6 +2427,23 @@ async def create_tenant(
     raeume: str = Form(""),
     flur1: str = Form(""),
     flur2: str = Form(""),
+    property_id: int = Form(0),
+    einzugsdatum: str = Form(""),
+    mietbeginn: str = Form(""),
+    mietende: str = Form(""),
+    kaltmiete: str = Form(""),
+    betriebskosten: str = Form(""),
+    kaution: str = Form(""),
+    staffelmieten: str = Form(""),
+    mieterhoehung: str = Form(""),
+    phone: str = Form(""),
+    email: str = Form(""),
+    phone2: str = Form(""),
+    email2: str = Form(""),
+    geburtsdatum: str = Form(""),
+    geburtsort: str = Form(""),
+    geburtsdatum2: str = Form(""),
+    geburtsort2: str = Form(""),
 ):
     """Neuen Mieter anlegen (Stufen-Flow wie beim Immobilienbestand).
 
@@ -2411,8 +2468,30 @@ async def create_tenant(
     conn = get_connection()
     try:
         cur = conn.execute(
-            "INSERT INTO tenants (code, name, name2, mietvertrag_doc_id) VALUES (?,?,?,?)",
-            (code, mieter1, (mieter2 or "").strip() or None, mietvertrag_doc_id),
+            "INSERT INTO tenants (code, name, name2, mietvertrag_doc_id, property_id, "
+            "einzugsdatum, mietbeginn, mietende, kaltmiete, betriebskosten, kaution, staffelmieten, "
+            "mieterhoehung, phone, email, phone2, email2, geburtsdatum, geburtsort, geburtsdatum2, geburtsort2) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                code, mieter1, (mieter2 or "").strip() or None, mietvertrag_doc_id,
+                property_id if property_id else None,
+                (einzugsdatum or "").strip() or None,
+                (mietbeginn or "").strip() or None,
+                (mietende or "").strip() or None,
+                _de_zahl(kaltmiete),
+                _de_zahl(betriebskosten),
+                _de_zahl(kaution),
+                (staffelmieten or "").strip() or None,
+                (mieterhoehung or "").strip() or None,
+                (phone or "").strip() or None,
+                (email or "").strip() or None,
+                (phone2 or "").strip() or None,
+                (email2 or "").strip() or None,
+                (geburtsdatum or "").strip() or None,
+                (geburtsort or "").strip() or None,
+                (geburtsdatum2 or "").strip() or None,
+                (geburtsort2 or "").strip() or None,
+            ),
         )
         tenant_id = cur.lastrowid
         for doc_id in doc_ids:
@@ -2425,6 +2504,46 @@ async def create_tenant(
         conn.close()
 
     return {"id": tenant_id}
+
+
+@app.patch("/api/tenants/{tenant_id}")
+def update_tenant(tenant_id: int, data: dict):
+    """Mieterdaten aendern (Stift im Mieterbestand).
+
+    Akzeptierte Felder: name, name2, email, phone, property_id, einzugsdatum,
+    auszugsdatum, mietbeginn, mietende, kaltmiete, betriebskosten, kaution,
+    mieterhoehung, staffelmieten. Wird property_id auf null gesetzt oder ein
+    Auszugsdatum gesetzt, endet die Verknuepfung zur Immobilie."""
+    erlaubt = {"name", "name2", "email", "phone", "property_id", "einzugsdatum",
+               "auszugsdatum", "mietbeginn", "mietende", "kaltmiete",
+               "betriebskosten", "kaution", "mieterhoehung", "staffelmieten"}
+    felder = {k: v for k, v in (data or {}).items() if k in erlaubt}
+    if not felder:
+        raise HTTPException(400, "Keine gueltigen Felder uebergeben.")
+    conn = get_connection()
+    try:
+        cur = conn.execute("SELECT id FROM tenants WHERE id=?", (tenant_id,))
+        if not cur.fetchone():
+            raise HTTPException(404, "Mieter nicht gefunden.")
+        sets = []
+        vals = []
+        for k, v in felder.items():
+            sets.append(f"{k}=?")
+            if k in ("kaltmiete", "betriebskosten", "kaution") and isinstance(v, str):
+                vals.append(_de_zahl(v))
+            else:
+                vals.append(v if v not in ("", None) else None)
+        vals.append(tenant_id)
+        conn.execute(f"UPDATE tenants SET {', '.join(sets)} WHERE id=?", vals)
+        conn.commit()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- Verträge

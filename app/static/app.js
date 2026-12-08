@@ -41,7 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
           span.textContent = val.text;
           td.appendChild(span);
         }
-        else td.textContent = val;
+        else td.textContent = (val === undefined || val === null || val === "") ? "\u2013" : val;
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
@@ -295,7 +295,22 @@ document.addEventListener("DOMContentLoaded", () => {
         d.append(l1, l2);
         return d;
       },
-      r => leasedByProp[r.id] ? badge("vermietet", "green") : badge("Leerstand", "red"),
+      r => {
+        if (r.mieter_id) {
+          const b = document.createElement("span");
+          b.className = "badge green status-link";
+          b.style.cursor = "pointer";
+          b.textContent = "vermietet";
+          b.title = "Mieter: " + (r.mieter_name || "") + (r.mieter_name2 ? " + " + r.mieter_name2 : "")
+            + " \u2013 anklicken f\u00fcr Details";
+          b.addEventListener("click", ev => {
+            ev.stopPropagation();
+            statusPopup(r);
+          });
+          return b;
+        }
+        return badge("Leerstand", "red");
+      },
       r => r.purchase_date ? fmtDatum(r.purchase_date) : "\u2013",
       r => {
         if (!r.finanzierung) {
@@ -304,7 +319,7 @@ document.addEventListener("DOMContentLoaded", () => {
           span.textContent = "\u2013";
           return span;
         }
-        return r.finanzierung === "kredit" ? badge("Kreditfinanziert", "blue") : badge("Eigenfinanziert", "yellow");
+        return r.finanzierung === "kredit" ? badge("Fremdfinanziert", "blue") : badge("Eigenfinanziert", "yellow");
       },
       r => {
         if (r.notar_doc_id) {
@@ -548,9 +563,10 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-notar-control").classList.add("hidden");
     $("p-notar-done").classList.add("hidden");
     $("p-notar-drop").classList.remove("hidden");
-    $("p-notar-label").classList.remove("hidden");
     $("p-step1").classList.remove("hidden");
     $("p-fields").classList.add("hidden");
+    $("p-finanz").classList.add("hidden");
+    ["pf-kreditsumme","pf-eigenkapital","pf-zinssatz","pf-eff","pf-laufzeit"].forEach(id => { $(id).value = ""; });
     $("p-flaechen").classList.add("hidden");
     ["f-flur1","f-flur2","f-grundstueck","f-wohnflaeche","f-zimmer","f-kueche","f-bad","f-wohnraum","f-windfang","f-terrasse","f-garagen"].forEach(id => { $(id).value = ""; });
     $("p-sonstige").classList.add("hidden");
@@ -592,9 +608,10 @@ document.addEventListener("DOMContentLoaded", () => {
     $("p-notar-control").classList.add("hidden");
     $("p-notar-done").classList.add("hidden");
     $("p-notar-drop").classList.remove("hidden");
-    $("p-notar-label").classList.remove("hidden");
     $("p-step1").classList.remove("hidden");
     $("p-fields").classList.add("hidden");
+    $("p-finanz").classList.add("hidden");
+    ["pf-kreditsumme","pf-eigenkapital","pf-zinssatz","pf-eff","pf-laufzeit"].forEach(id => { $(id).value = ""; });
     $("p-flaechen").classList.add("hidden");
     ["f-flur1","f-flur2","f-grundstueck","f-wohnflaeche","f-zimmer","f-kueche","f-bad","f-wohnraum","f-windfang","f-terrasse","f-garagen"].forEach(id => { $(id).value = ""; });
     $("p-sonstige").classList.add("hidden");
@@ -681,14 +698,37 @@ document.addEventListener("DOMContentLoaded", () => {
       alert("Bitte zuerst den Notarvertrag zusammenf\u00fcgen, ablegen und auswerten.");
       return;
     }
+    if (!pFinanzierung) {
+      alert("Bitte zuerst ausw\u00e4hlen, ob die Immobilie fremdfinanziert oder eigenfinanziert ist.");
+      return;
+    }
     $("p-step1").classList.add("hidden");
-    $("p-notar-label").classList.add("hidden");
     $("p-notar-drop").classList.add("hidden");
     $("p-notar-done").classList.add("hidden");
     $("p-fields").classList.add("hidden");
+    if (pFinanzierung === "kredit") {
+      // Fremdfinanziert: zuerst die Rahmenbedingungen des Kredits erfassen
+      $("p-finanz").classList.remove("hidden");
+      $("p-finanz").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      setMsg("Auswahl best\u00e4tigt. Jetzt die Rahmenbedingungen der Fremdfinanzierung eintragen.");
+    } else {
+      $("p-flaechen").classList.remove("hidden");
+      $("p-flaechen").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      setMsg("Auswahl best\u00e4tigt. Jetzt die Fl\u00e4chen und R\u00e4ume pflegen und \u201eSpeichern\u201c klicken.");
+    }
+  });
+
+  // ---- Stufe 2a: Rahmenbedingungen der Fremdfinanzierung ----
+  $("p-finanz-zurueck").addEventListener("click", () => {
+    $("p-finanz").classList.add("hidden");
+    $("p-fields").classList.remove("hidden");
+    $("p-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  $("p-finanz-weiter").addEventListener("click", () => {
+    $("p-finanz").classList.add("hidden");
     $("p-flaechen").classList.remove("hidden");
     $("p-flaechen").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    setMsg("Auswahl best\u00e4tigt. Jetzt die Fl\u00e4chen und R\u00e4ume pflegen und \u201eSpeichern\u201c klicken.");
+    setMsg("Rahmenbedingungen \u00fcbernommen. Jetzt die Fl\u00e4chen und R\u00e4ume pflegen und \u201eSpeichern\u201c klicken.");
   });
 
   // ---- Stufe 2b: Flaechen und Raeume (von Hand) ----
@@ -812,6 +852,11 @@ document.addEventListener("DOMContentLoaded", () => {
       fd.append("wohnflaeche", $("f-wohnflaeche").value || "");
       fd.append("zimmer", $("f-zimmer").value || "");
       fd.append("garagenstellplaetze", $("f-garagen").value || "");
+      fd.append("kreditsumme", $("pf-kreditsumme").value || "");
+      fd.append("eigenkapital", $("pf-eigenkapital").value || "");
+      fd.append("zinssatz", $("pf-zinssatz").value || "");
+      fd.append("eff_zinssatz", $("pf-eff").value || "");
+      fd.append("laufzeit_jahre", $("pf-laufzeit").value || "");
       fd.append("raeume", JSON.stringify([
         { raum: "K\u00fcche", flaeche: parseFloat(($("f-kueche").value || "").replace(",", ".")) },
         { raum: "Bad", flaeche: parseFloat(($("f-bad").value || "").replace(",", ".")) },
@@ -832,8 +877,7 @@ document.addEventListener("DOMContentLoaded", () => {
       $("p-notar-control").classList.add("hidden");
       $("p-notar-done").classList.add("hidden");
       $("p-notar-drop").classList.remove("hidden");
-      $("p-notar-label").classList.remove("hidden");
-      $("p-step1").classList.remove("hidden");
+        $("p-step1").classList.remove("hidden");
       $("p-fields").classList.add("hidden");
       $("p-sonstige").classList.add("hidden");
       $("p-sonstige-control").classList.add("hidden");
@@ -875,16 +919,50 @@ document.addEventListener("DOMContentLoaded", () => {
       r => {
         const d = document.createElement("div");
         const l1 = document.createElement("div");
+        l1.className = "mieter-name";
         l1.textContent = r.name || "\u2013";
+        l1.title = r.geburtsdatum || r.geburtsort
+          ? "Geburtsdatum: " + (r.geburtsdatum ? fmtDatum(r.geburtsdatum) : "\u2013")
+            + " \u00b7 Geburtsort: " + (r.geburtsort || "\u2013")
+          : "";
         d.appendChild(l1);
         if (r.name2) {
           const l2 = document.createElement("div");
-          l2.className = "muted small";
+          l2.className = "mieter-name";
           l2.textContent = r.name2;
+          l2.title = r.geburtsdatum2 || r.geburtsort2
+            ? "Geburtsdatum: " + (r.geburtsdatum2 ? fmtDatum(r.geburtsdatum2) : "\u2013")
+              + " \u00b7 Geburtsort: " + (r.geburtsort2 || "\u2013")
+            : "";
           d.appendChild(l2);
         }
         return d;
       },
+      r => {
+        const d = document.createElement("div");
+        const t = document.createElement("div");
+        t.textContent = r.phone || "\u2013";
+        const e = document.createElement("div");
+        e.className = "muted small";
+        e.textContent = r.email || "";
+        d.append(t, e);
+        return d;
+      },
+      r => {
+        if (!r.property_code) return "\u2013";
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "code-badge link"; b.style.cursor = "pointer";
+        b.textContent = r.property_code;
+        b.title = "Zum Immobilienbestand springen";
+        b.addEventListener("click", ev => {
+          ev.stopPropagation();
+          const btn = document.querySelector("button[data-page=\"objects\"]");
+          if (btn) btn.click();
+        });
+        return b;
+      },
+      r => (r.einzugsdatum ? fmtDatum(r.einzugsdatum) : "\u2013"),
+      r => (r.auszugsdatum ? fmtDatum(r.auszugsdatum) : "\u2013"),
       r => {
         if (r.mietvertrag_doc_id) {
           const b = document.createElement("button");
@@ -951,11 +1029,92 @@ document.addEventListener("DOMContentLoaded", () => {
         span.className = "muted small";
         span.textContent = "\u2013";
         return span;
+      },
+      r => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn secondary"; b.style.padding = "4px 10px";
+        b.textContent = "\u270f"; b.title = "Mieter bearbeiten";
+        b.addEventListener("click", ev => {
+          ev.stopPropagation();
+          openTenantEdit(r.id);
+        });
+        return b;
       }
     ]);
   }
 
+  async function openTenantEdit(id) {
+    try {
+      const d = await api("/api/tenants/" + id + "/detail");
+      const m = $("tenant-edit-modal");
+      $("te-titel").textContent = (d.tenant.code ? d.tenant.code + " \u00b7 " : "") + (d.tenant.name || "Mieter bearbeiten");
+      $("te-name").value = d.tenant.name || "";
+      $("te-name2").value = d.tenant.name2 || "";
+      $("te-phone").value = d.tenant.phone || "";
+      $("te-email").value = d.tenant.email || "";
+      $("te-objekt").value = d.tenant.property_id || "";
+      $("te-einzug").value = d.tenant.einzugsdatum || "";
+      $("te-auszug").value = d.tenant.auszugsdatum || "";
+      $("te-mietbeginn").value = d.tenant.mietbeginn || "";
+      $("te-mietende").value = d.tenant.mietende || "";
+      $("te-kaltmiete").value = d.tenant.kaltmiete || "";
+      $("te-betriebskosten").value = d.tenant.betriebskosten || "";
+      $("te-kaution").value = d.tenant.kaution || "";
+      $("te-hoehe").value = d.tenant.mieterhoehung || "";
+      $("te-staffel").value = d.tenant.staffelmieten || "";
+      // Auswahl: aktuelle Immobilie + alle Immobilien im Leerstand
+      const sel = $("te-objekt");
+      const props = await api("/api/properties");
+      const aktuell = sel.value;
+      sel.innerHTML = "";
+      const o0 = document.createElement("option");
+      o0.value = ""; o0.textContent = "\u2013 keine Verkn\u00fcpfung \u2013";
+      sel.appendChild(o0);
+      props.forEach(p => {
+        if (p.mieter_id && p.mieter_id !== id) return; // nur Leerstand oder die eigene Verknuepfung
+        const o = document.createElement("option");
+        o.value = p.id;
+        o.textContent = p.code + " \u00b7 " + [p.address, [p.plz, p.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+        sel.appendChild(o);
+      });
+      sel.value = aktuell;
+      m.dataset.id = id;
+      m.classList.remove("hidden");
+    } catch (e) { alert("Fehler: " + e.message); }
+  }
+  $("te-close").addEventListener("click", () => $("tenant-edit-modal").classList.add("hidden"));
+  $("te-save").addEventListener("click", async () => {
+    const id = $("tenant-edit-modal").dataset.id;
+    if (!id) return;
+    try {
+      await api("/api/tenants/" + id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: $("te-name").value.trim() || null,
+          name2: $("te-name2").value.trim() || null,
+          phone: $("te-phone").value.trim() || null,
+          email: $("te-email").value.trim() || null,
+          property_id: $("te-objekt").value || null,
+          einzugsdatum: $("te-einzug").value || null,
+          auszugsdatum: $("te-auszug").value || null,
+          mietbeginn: $("te-mietbeginn").value || null,
+          mietende: $("te-mietende").value || null,
+          kaltmiete: $("te-kaltmiete").value || null,
+          betriebskosten: $("te-betriebskosten").value || null,
+          kaution: $("te-kaution").value || null,
+          mieterhoehung: $("te-hoehe").value || null,
+          staffelmieten: $("te-staffel").value || null,
+        }),
+      });
+      $("tenant-edit-modal").classList.add("hidden");
+      await loadTenants();
+    } catch (e) { alert("Fehler beim Speichern: " + e.message); }
+  });
+
   // ===== Mieterbestand: Stufen-Flow (Code + Mietvertrag -> Stammdaten -> Flaechen -> Sonstige -> anlegen) =====
+  // Hinweis: Kontaktdaten/Immobilienbezug des Mieters stehen in der Spalten-Struktur (renderers unten)
   let cachedTenants = [];
   let mvFiles = [];
   let mvDocId = null;
@@ -1035,19 +1194,120 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     $("mv-code-wrap").classList.add("hidden");
-    $("mv-vertrag-label").classList.add("hidden");
     $("mv-drop").classList.add("hidden");
     $("mv-done").classList.add("hidden");
     $("mv-fields").classList.add("hidden");
+    mvObjektLaden();
+    $("mv-objekt").classList.remove("hidden");
+    $("mv-objekt").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setMsg("Stammdaten \u00fcbernommen. Jetzt die Immobilie verkn\u00fcpfen (nur Immobilien im Leerstand stehen zur Auswahl).");
+  });
+
+  // ---- Stufe: Immobilie verknuepfen (nur Leerstand) ----
+  async function mvObjektLaden() {
+    const sel = $("mv-objekt-select");
+    const props = await api("/api/properties");
+    const vermietet = new Set(props.filter(p => p.mieter_id).map(p => p.id));
+    sel.innerHTML = "";
+    const opt0 = document.createElement("option");
+    opt0.value = ""; opt0.textContent = "\u2013 keine Verkn\u00fcpfung \u2013";
+    sel.appendChild(opt0);
+    props.filter(p => !vermietet.has(p.id)).forEach(p => {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.code + " \u00b7 " + [p.address, [p.plz, p.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+      sel.appendChild(o);
+    });
+    if (!$("mv-einzug").value) $("mv-einzug").value = todayStr();
+  }
+  $("mv-objekt-zurueck").addEventListener("click", () => {
+    $("mv-objekt").classList.add("hidden");
+    $("mv-fields").classList.remove("hidden");
+    $("mv-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  $("mv-objekt-weiter").addEventListener("click", () => {
+    $("mv-objekt").classList.add("hidden");
+    $("mv-verhaeltnis").classList.remove("hidden");
+    $("mv-verhaeltnis").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setMsg("Immobilie \u00fcbernommen. Jetzt das Mietverh\u00e4ltnis pflegen.");
+  });
+
+  // ---- Stufe: Mietverhaeltnis ----
+  $("mv-laufzeit").addEventListener("change", () => {
+    $("mv-mietende-wrap").classList.toggle("hidden", $("mv-laufzeit").value !== "befristet");
+  });
+  function mvWarmmieteBetrag() {
+    const k = parseFloat(($("mv-kaltmiete").value || "").replace(",", "."));
+    return isNaN(k) ? null : k;
+  }
+  function mvWarmmieteRechnen() {
+    const k = parseFloat(($("mv-kaltmiete").value || "").replace(",", "."));
+    const b = parseFloat(($("mv-betriebskosten").value || "").replace(",", "."));
+    if (isNaN(k) && isNaN(b)) { $("mv-warmmiete").value = ""; return; }
+    $("mv-warmmiete").value = ((isNaN(k) ? 0 : k) + (isNaN(b) ? 0 : b)).toFixed(2).replace(".", ",");
+  }
+  $("mv-kaltmiete").addEventListener("input", mvWarmmieteRechnen);
+  $("mv-betriebskosten").addEventListener("input", mvWarmmieteRechnen);
+
+  function mvStaffelZeile(von, bis, miete) {
+    const tr = document.createElement("tr");
+    const td1 = document.createElement("td");
+    const inVon = document.createElement("input"); inVon.type = "date"; inVon.className = "mv-staffel-von";
+    if (von) inVon.value = von;
+    td1.appendChild(inVon);
+    const td2 = document.createElement("td");
+    const inBis = document.createElement("input"); inBis.type = "date"; inBis.className = "mv-staffel-bis";
+    if (bis) inBis.value = bis;
+    td2.appendChild(inBis);
+    const td3 = document.createElement("td");
+    const inM = document.createElement("input"); inM.inputMode = "decimal"; inM.className = "mv-staffel-miete";
+    if (miete != null) inM.value = miete;
+    td3.appendChild(inM);
+    const td4 = document.createElement("td");
+    const del = document.createElement("button"); del.type = "button"; del.className = "btn danger";
+    del.textContent = "\u2718"; del.title = "Zeitraum l\u00f6schen";
+    del.addEventListener("click", () => tr.remove());
+    td4.appendChild(del);
+    tr.append(td1, td2, td3, td4);
+    return tr;
+  }
+  $("mv-staffel-add").addEventListener("click", () => {
+    document.querySelector("#mv-staffel tbody").appendChild(mvStaffelZeile());
+  });
+  $("mv-hoehe").addEventListener("change", () => {
+    const box = $("mv-staffel-box");
+    if ($("mv-hoehe").value === "Staffelmiete") {
+      box.classList.remove("hidden");
+      if (!document.querySelector("#mv-staffel tbody tr")) {
+        document.querySelector("#mv-staffel tbody").appendChild(mvStaffelZeile());
+      }
+    } else {
+      box.classList.add("hidden");
+    }
+  });
+
+  $("mv-verhaeltnis-zurueck").addEventListener("click", () => {
+    $("mv-verhaeltnis").classList.add("hidden");
+    $("mv-objekt").classList.remove("hidden");
+    $("mv-objekt").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  $("mv-verhaeltnis-weiter").addEventListener("click", () => {
+    if (!$("mv-mietbeginn").value) { alert("Bitte den Beginn des Mietverh\u00e4ltnisses angeben."); return; }
+    if ($("mv-laufzeit").value === "befristet" && !$("mv-mietende").value) {
+      alert("Bitte das Ende des Mietverh\u00e4ltnisses angeben (befristeter Mietvertrag).");
+      return;
+    }
+    if (!mvWarmmieteBetrag()) { alert("Bitte die Kaltmiete angeben."); return; }
+    $("mv-verhaeltnis").classList.add("hidden");
     $("mv-flaechen").classList.remove("hidden");
     $("mv-flaechen").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    setMsg("Auswahl best\u00e4tigt. Jetzt die Fl\u00e4chen und R\u00e4ume pflegen und \u201eSpeichern\u201c klicken.");
+    setMsg("Mietverh\u00e4ltnis \u00fcbernommen. Jetzt die Fl\u00e4chen und R\u00e4ume pflegen.");
   });
 
   $("mv-flaechen-zurueck").addEventListener("click", () => {
     $("mv-flaechen").classList.add("hidden");
-    $("mv-fields").classList.remove("hidden");
-    $("mv-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("mv-verhaeltnis").classList.remove("hidden");
+    $("mv-verhaeltnis").scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
 
   $("mv-flaechen-save").addEventListener("click", () => {
@@ -1069,8 +1329,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("mv-sonstige-zurueck").addEventListener("click", () => {
     $("mv-sonstige").classList.add("hidden");
-    $("mv-fields").classList.remove("hidden");
-    $("mv-fields").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("mv-verhaeltnis").classList.remove("hidden");
+    $("mv-verhaeltnis").scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
 
   const mvSonsRedraw = () => renderDocPages(mvSonsFiles, $("mv-sonstige-pages"), mvSonsRedraw);
@@ -1145,9 +1405,17 @@ document.addEventListener("DOMContentLoaded", () => {
     $("mv-control").classList.add("hidden");
     $("mv-done").classList.add("hidden");
     $("mv-drop").classList.remove("hidden");
-    $("mv-vertrag-label").classList.remove("hidden");
     $("mv-code-wrap").classList.remove("hidden");
     $("mv-fields").classList.add("hidden");
+    ["mv-geb1","mv-gort1","mv-tel1","mv-email1","mv-geb2","mv-gort2","mv-tel2","mv-email2"].forEach(id => { $(id).value = ""; });
+    $("mv-objekt").classList.add("hidden");
+    $("mv-einzug").value = "";
+    $("mv-verhaeltnis").classList.add("hidden");
+    $("mv-mietbeginn").value = ""; $("mv-mietende").value = "";
+    $("mv-laufzeit").value = "unbefristet"; $("mv-mietende-wrap").classList.add("hidden");
+    $("mv-kaltmiete").value = ""; $("mv-betriebskosten").value = ""; $("mv-warmmiete").value = "";
+    $("mv-kaution").value = ""; $("mv-hoehe").value = ""; $("mv-staffel-box").classList.add("hidden");
+    document.querySelector("#mv-staffel tbody").innerHTML = "";
     $("mv-flaechen").classList.add("hidden");
     ["m-flur1","m-flur2","m-grundstueck","m-wohnflaeche","m-zimmer","m-kueche","m-bad","m-wohnraum","m-windfang","m-terrasse","m-garagen"].forEach(id => { $(id).value = ""; });
     $("mv-sonstige").classList.add("hidden");
@@ -1185,6 +1453,29 @@ document.addEventListener("DOMContentLoaded", () => {
       fd.append("mieter2", $("mv-mieter2").value || "");
       fd.append("mietvertrag_doc_id", mvDocId || 0);
       fd.append("sonstige_doc_ids", mvSonstigeDocIds.join(","));
+      fd.append("property_id", $("mv-objekt-select").value || "");
+      fd.append("einzugsdatum", $("mv-einzug").value || "");
+      fd.append("mietbeginn", $("mv-mietbeginn").value || "");
+      fd.append("mietende", $("mv-laufzeit").value === "befristet" ? ($("mv-mietende").value || "") : "");
+      fd.append("kaltmiete", $("mv-kaltmiete").value || "");
+      fd.append("betriebskosten", $("mv-betriebskosten").value || "");
+      fd.append("kaution", $("mv-kaution").value || "");
+      fd.append("mieterhoehung", $("mv-hoehe").value || "");
+      fd.append("phone", $("mv-tel1").value.trim());
+      fd.append("email", $("mv-email1").value.trim());
+      fd.append("phone2", $("mv-tel2").value.trim());
+      fd.append("email2", $("mv-email2").value.trim());
+      fd.append("geburtsdatum", $("mv-geb1").value || "");
+      fd.append("geburtsort", $("mv-gort1").value.trim());
+      fd.append("geburtsdatum2", $("mv-geb2").value || "");
+      fd.append("geburtsort2", $("mv-gort2").value.trim());
+      fd.append("staffelmieten", JSON.stringify(
+        [...document.querySelectorAll("#mv-staffel tbody tr")].map(tr => ({
+          von: tr.querySelector(".mv-staffel-von")?.value || "",
+          bis: tr.querySelector(".mv-staffel-bis")?.value || "",
+          kaltmiete: tr.querySelector(".mv-staffel-miete")?.value || "",
+        })).filter(ze => ze.von || ze.bis || ze.kaltmiete)
+      ));
       fd.append("flur1", $("m-flur1").value || "");
       fd.append("flur2", $("m-flur2").value || "");
       fd.append("grundstueck_flaeche", $("m-grundstueck").value || "");
@@ -1225,7 +1516,9 @@ document.addEventListener("DOMContentLoaded", () => {
         card.querySelector("p").textContent = value;
         info.appendChild(card);
       });
-      const ul = $("td-months");
+      // Kontaktdaten + Immobilienbezug sauber aufbereiten
+      d.kontakt = [d.phone, d.email].filter(Boolean).join(" \u00b7 ") || "\u2013";
+      d.immobilienbezug = d.property_code || "\u2013";
       ul.innerHTML = "";
       d.months.forEach(m => {
         const cell = document.createElement("div");
@@ -1248,6 +1541,57 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (e) { alert("Fehler: " + e.message); }
   }
   $("td-close").addEventListener("click", () => $("tenant-modal").classList.add("hidden"));
+
+  // ---- Mieter bearbeiten (Stift in der Tabelle) ----
+  document.querySelectorAll("#tbl-tenants .mv-stift").forEach(btn => {
+    btn.addEventListener("click", () => tenantBearbeiten(parseInt(btn.dataset.id, 10)));
+  });
+  async function tenantBearbeiten(id) {
+    const d = await api("/api/tenants/" + id + "/detail");
+    const m = $("tenant-edit-modal");
+    $("te-name").value = d.tenant.name || "";
+    $("te-name2").value = d.tenant.name2 || "";
+    $("te-phone").value = d.tenant.phone || "";
+    $("te-email").value = d.tenant.email || "";
+    $("te-objekt").value = d.tenant.property_id || "";
+    $("te-einzug").value = d.tenant.einzugsdatum || "";
+    $("te-auszug").value = d.tenant.auszugsdatum || "";
+    $("te-mietbeginn").value = d.tenant.mietbeginn || "";
+    $("te-mietende").value = d.tenant.mietende || "";
+    $("te-kaltmiete").value = d.tenant.kaltmiete || "";
+    $("te-betriebskosten").value = d.tenant.betriebskosten || "";
+    $("te-kaution").value = d.tenant.kaution || "";
+    $("te-hoehe").value = d.tenant.mieterhoehung || "";
+    $("te-staffel").value = d.tenant.staffelmieten || "";
+    m.dataset.id = id;
+    m.classList.add("open");
+  }
+  $("te-close").addEventListener("click", () => $("tenant-edit-modal").classList.add("hidden"));
+  $("te-save").addEventListener("click", async () => {
+    const id = $("tenant-edit-modal").dataset.id;
+    const body = {
+      name: $("te-name").value.trim(),
+      name2: $("te-name2").value.trim(),
+      phone: $("te-phone").value.trim(),
+      email: $("te-email").value.trim(),
+      property_id: $("te-objekt").value || null,
+      einzugsdatum: $("te-einzug").value || null,
+      auszugsdatum: $("te-auszug").value || null,
+      mietbeginn: $("te-mietbeginn").value || null,
+      mietende: $("te-mietende").value || null,
+      kaltmiete: $("te-kaltmiete").value || null,
+      betriebskosten: $("te-betriebskosten").value || null,
+      kaution: $("te-kaution").value || null,
+      mieterhoehung: $("te-hoehe").value || null,
+      staffelmieten: $("te-staffel").value || null,
+    };
+    const r = await fetch("/api/tenants/" + id, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    if (!r.ok) { alert("Fehler beim Speichern."); return; }
+    $("tenant-edit-modal").classList.add("hidden");
+    await loadTenants();
+  });
 
   // ---------------------------------------------------------------- Verträge & Zahlungen
   async function loadLeases() {
@@ -1718,6 +2062,24 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   let expandedFlaechen = new Set();
+  // Kleines Popup zur Verknuepfung Immobilie <-> Mieter; von dort Sprung in den Mieterbestand
+  function statusPopup(prop) {
+    const box = $("status-modal");
+    $("st-code").textContent = prop.code || "";
+    $("st-adresse").textContent = [prop.address, [prop.plz, prop.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "\u2013";
+    const namen = [prop.mieter_name, prop.mieter_name2].filter(Boolean).join(" + ") || "\u2013";
+    $("st-mieter").textContent = namen;
+    const btn = $("st-zum-mieter");
+    btn.onclick = async () => {
+      box.classList.add("hidden");
+      const nav = document.querySelector("button[data-page=\"tenants\"]");
+      if (nav) nav.click();
+      await new Promise(res => setTimeout(res, 150));
+      if (prop.mieter_id && typeof openTenantDetail === "function") openTenantDetail(prop.mieter_id);
+    };
+    box.classList.remove("hidden");
+  }
+
   async function toggleFlaechen(prop, tr) {
     const next = tr.nextElementSibling;
     if (next && next.classList.contains("expand-row")) { next.remove(); expandedFlaechen.delete(prop.id); return; }
@@ -1756,9 +2118,9 @@ document.addEventListener("DOMContentLoaded", () => {
       foot.className = "muted small";
       foot.style.margin = "8px 0 0";
       const zeile1 = document.createElement("div");
-      zeile1.textContent = prop.grundstueck_flaeche != null ? "Grundst\u00fccksfl\auche: " + num(prop.grundstueck_flaeche, 2) + " m\u00b2" : "Grundst\u00fccksfl\auche: \u2013";
+      zeile1.textContent = prop.grundstueck_flaeche != null ? "Grundst\u00fccksfl\u00e4che: " + num(prop.grundstueck_flaeche, 2) + " m\u00b2" : "Grundst\u00fccksfl\u00e4che: \u2013";
       const zeile2 = document.createElement("div");
-      zeile2.textContent = prop.wohnflaeche != null ? "Wohnfl\auche: " + num(prop.wohnflaeche, 2) + " m\u00b2" : "Wohnfl\auche: \u2013";
+      zeile2.textContent = prop.wohnflaeche != null ? "Wohnfl\u00e4che: " + num(prop.wohnflaeche, 2) + " m\u00b2" : "Wohnfl\u00e4che: \u2013";
       foot.append(zeile1, zeile2);
       td.append(inner, foot);
     }
@@ -2220,6 +2582,12 @@ document.addEventListener("DOMContentLoaded", () => {
     stage.appendChild(svg);
 
     // ---- Zoom (Mausrad) + Verschieben (linke Taste halten = festhaltende Hand) ----
+    // Die Ansicht darf niemals ueber den Deutschland-Ausschnitt hinausragen:
+    // Am Rand wird angehalten (kein weisser Leerraum, kein endloses Weiterschieben).
+    const karteEinrasten = () => {
+      z.x = Math.min(Math.max(z.x, 0), Math.max(0, DE_KARTE.breite - z.w));
+      z.y = Math.min(Math.max(z.y, 0), Math.max(0, DE_KARTE.hoehe - z.h));
+    };
     const z = { x: -20, y: -20, w: DE_KARTE.breite + 40, h: DE_KARTE.hoehe + 40 };
     const vbSet = () => svg.setAttribute("viewBox", `${z.x} ${z.y} ${z.w} ${z.h}`);
     vbSet();
@@ -2234,6 +2602,7 @@ document.addEventListener("DOMContentLoaded", () => {
       z.x = mx - (mx - z.x) * sk;
       z.y = my - (my - z.y) * sk;
       z.w = nw; z.h = z.h * sk;
+      karteEinrasten();
       vbSet();
     }, { passive: false });
 
@@ -2250,6 +2619,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const r = svg.getBoundingClientRect();
       z.x -= (e.clientX - ziehe.x) / r.width * z.w;
       z.y -= (e.clientY - ziehe.y) / r.height * z.h;
+      karteEinrasten();
       ziehe = { x: e.clientX, y: e.clientY };
       vbSet();
     });
@@ -2284,5 +2654,8 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("map-zurueck").addEventListener("click", () => $("map-overlay").classList.add("hidden"));
 
+  $("st-close").addEventListener("click", () => $("status-modal").classList.add("hidden"));
+  // Status-Kasten sofort zeigen (unten rechts unter der Tabelle)
+  refreshPropAiStatus();
   showPage("start");
 });

@@ -830,3 +830,9 @@ body.start-mode::before {
 .pin-tip.open { display: flex; }
 .pin-tip div { font-size: 0.85rem; color: #33414f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .de-fluss { display: none; }
+
+
+/* Mieterbestand: Status-Verknuepfung + Namen */
+.status-link { cursor: pointer; }
+.status-link:hover { filter: brightness(1.08); }
+.mieter-name { font-weight: 700; }
